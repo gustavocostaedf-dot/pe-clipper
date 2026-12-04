@@ -261,6 +261,7 @@ summary{padding:14px}
           <div class="hint">Na tela dividida, a parte de cima passa a enquadrar a câmera marcada.</div>
         </div>
         <label class="inl"><input type="checkbox" id="safeOn" checked> Mostrar área coberta pelo TikTok (só no preview)</label>
+        <label class="inl"><input type="checkbox" id="normOn" checked> Normalizar o áudio no export (compressor + limiter)</label>
         <label class="inl"><input type="checkbox" id="progOn" checked> Barra de progresso no vídeo (segura o público até o fim)</label>
       </div>
     </details>
@@ -1201,12 +1202,23 @@ function playWhoosh(amt=1){if(!$('sfxOn').checked||!actx)return;sfxSetup();
   const g=actx.createGain();g.gain.value=num('sfxVol')*1.6*amt;src.connect(bp);bp.connect(g);g.connect(sfxGain);src.start(t0)}
 function flashNow(){flashAt=vnow();playWhoosh(1)}
 
+// Áreas cobertas pela UI do TikTok (proporções calibradas em 1080x1920)
+const TT_ZONES=()=>{const k=H/1920;return[
+  {x:0,y:0,w:W,h:140*k,label:'topo (status + abas)'},
+  {x:W-120*k,y:H*0.42,w:120*k,h:H*0.48,label:'botões (curtir, comentar)'},
+  {x:0,y:H-320*k,w:W-120*k,h:320*k,label:'nome, legenda e música'}
+]};
+function rectsOverlap(a,b){return!(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y)}
+function titleOverlapsTT(){try{const titleH=num('titleSize')*1.5,ty=num('titleY')*H-titleH/2,tr={x:W*0.05,y:ty,w:W*0.9,h:titleH};return TT_ZONES().some(z=>rectsOverlap(z,tr))}catch(e){return false}}
+function camOverlapsTT(){if(!camRect||!$('camOn').checked)return false;try{const k=Math.min(W,H)/1080,sz=num('camSize')*k,cx=W*0.78,cy=num('camY')*H,cr={x:cx-sz/2,y:cy-sz/2,w:sz,h:sz};return TT_ZONES().some(z=>rectsOverlap(z,cr))}catch(e){return false}}
 function drawSafe(){const k=H/1920;ctx.save();ctx.setLineDash([14*k,10*k]);ctx.lineWidth=3*k;
-  const zone=(x,y,w,h,label)=>{ctx.fillStyle='rgba(254,44,85,.16)';ctx.fillRect(x,y,w,h);ctx.strokeStyle='rgba(254,44,85,.8)';ctx.strokeRect(x,y,w,h);
-    ctx.fillStyle='rgba(255,255,255,.85)';ctx.font=`600 ${26*k}px Poppins`;ctx.textAlign='left';ctx.textBaseline='top';ctx.fillText(label,x+12*k,y+10*k)};
-  zone(0,0,W,150*k,'abas do TikTok');
-  zone(W-150*k,700*k,150*k,1000*k,'botões');
-  zone(0,1500*k,W-150*k,420*k,'nome, legenda e música');
+  TT_ZONES().forEach(z=>{ctx.fillStyle='rgba(254,44,85,.08)';ctx.fillRect(z.x,z.y,z.w,z.h);ctx.strokeStyle='rgba(254,44,85,.75)';ctx.strokeRect(z.x,z.y,z.w,z.h);
+    ctx.fillStyle='rgba(255,255,255,.9)';ctx.font=`700 ${22*k}px Poppins`;ctx.textAlign='left';ctx.textBaseline='top';ctx.fillText(z.label,z.x+10*k,z.y+8*k)});
+  // Avisos se algo caiu na área
+  const warns=[];if(titleOverlapsTT())warns.push('⚠️ Título está sob a UI do TikTok');if(camOverlapsTT())warns.push('⚠️ Câmera está sob a UI do TikTok');
+  if(warns.length){ctx.setLineDash([]);ctx.fillStyle='rgba(0,0,0,.85)';const pad=16*k,lh=34*k,bh=warns.length*lh+pad*2;
+    ctx.fillRect(0,H*0.38-bh/2,W,bh);ctx.fillStyle='#ffd60a';ctx.font=`800 ${26*k}px Poppins`;ctx.textAlign='center';ctx.textBaseline='middle';
+    warns.forEach((w,i)=>ctx.fillText(w,W/2,H*0.38-bh/2+pad+lh*(i+0.5)))}
   ctx.restore()}
 
 const DICT_DEF=[['Mitsubicho','Mitsubishi'],['Mitsubich','Mitsubishi'],['Elipse','Eclipse'],['Nivos','Nivus'],['íã','ímã']];
@@ -1546,23 +1558,31 @@ async function renderAudio(list,total,longIx){
   let src=null,segBufs=null;
   if(longIx){segBufs=[];for(const it of list)segBufs.push(longIx.none?null:await decodeAudioRange(curFile,longIx,it.s,it.e))}
   else try{src=await new OfflineAudioContext(2,1,SR).decodeAudioData(await curFile.arrayBuffer())}catch(e){src=null}
-  const volG=oc.createGain(),bG=oc.createGain();volG.gain.value=num('vol');volG.connect(bG);bG.connect(oc.destination);
+  // Normalização de áudio: compressor + makeup gain + limiter antes da saída
+  const normOn=$('normOn')&&$('normOn').checked;let finalOut;
+  if(normOn){const comp=oc.createDynamicsCompressor(),make=oc.createGain(),lim=oc.createDynamicsCompressor();
+    comp.threshold.value=-18;comp.knee.value=6;comp.ratio.value=3;comp.attack.value=0.003;comp.release.value=0.15;
+    make.gain.value=1.5; // +3.5 dB
+    lim.threshold.value=-1;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=0.001;lim.release.value=0.05;
+    comp.connect(make);make.connect(lim);lim.connect(oc.destination);finalOut=comp;
+  }else finalOut=oc.destination;
+  const volG=oc.createGain(),bG=oc.createGain();volG.gain.value=num('vol');volG.connect(bG);bG.connect(finalOut);
   if(src||segBufs)list.forEach((it,i)=>{let O=starts[i],D=it.e-it.s,off=it.s;const s=oc.createBufferSource(),g=oc.createGain();
     if(segBufs){const sb=segBufs[i];if(!sb)return;s.buffer=sb.buf;off=it.s-sb.t0;if(off<0){O-=off;D+=off;off=0}if(D<=0.01)return}else s.buffer=src;
     g.gain.setValueAtTime(0,O);g.gain.linearRampToValueAtTime(1,O+0.004);g.gain.setValueAtTime(1,Math.max(O+0.004,O+D-0.004));g.gain.linearRampToValueAtTime(0,O+D);
     s.connect(g);g.connect(volG);s.start(O,off,D)});
-  const beep=$('bleepType').value==='beep',tG=oc.createGain(),osc=oc.createOscillator();tG.gain.value=0;osc.frequency.value=1000;osc.connect(tG);tG.connect(oc.destination);osc.start(0);
+  const beep=$('bleepType').value==='beep',tG=oc.createGain(),osc=oc.createOscillator();tG.gain.value=0;osc.frequency.value=1000;osc.connect(tG);tG.connect(finalOut);osc.start(0);
   list.forEach((it,i)=>bleeps.forEach(b=>{const a=Math.max(b.t,it.s),z=Math.min(b.t+b.d,it.e);if(z<=a)return;
     const A=starts[i]+a-it.s,Z=starts[i]+z-it.s;bG.gain.setTargetAtTime(0,A,0.008);bG.gain.setTargetAtTime(1,Z,0.008);
     if(beep){tG.gain.setTargetAtTime(0.28,A,0.008);tG.gain.setTargetAtTime(0,Z,0.008)}}));
   if(hasMusic()){try{const mbuf=await new OfflineAudioContext(2,1,SR).decodeAudioData(await (await fetch(mus.src)).arrayBuffer());
     const ms=oc.createBufferSource(),mg=oc.createGain(),mv=num('musVol');ms.buffer=mbuf;ms.loop=true;
     mg.gain.setValueAtTime(mv,0);mg.gain.setValueAtTime(mv,Math.max(0,total-1.2));mg.gain.linearRampToValueAtTime(0,total);
-    ms.connect(mg);mg.connect(oc.destination);ms.start(0,num('musOff')%mbuf.duration)}catch(e){console.warn(e)}}
+    ms.connect(mg);mg.connect(finalOut);ms.start(0,num('musOff')%mbuf.duration)}catch(e){console.warn(e)}}
   if($('sfxOn').checked){const n=Math.floor(SR*0.5),wb=oc.createBuffer(1,n,SR),d=wb.getChannelData(0);
     for(let i=0;i<n;i++){const x=i/n,en=Math.pow(Math.sin(Math.PI*Math.pow(x,0.7)),2);d[i]=(Math.random()*2-1)*en}
     const whoosh=(t0,amt)=>{if(t0>=total)return;const s=oc.createBufferSource(),bp=oc.createBiquadFilter(),g=oc.createGain();s.buffer=wb;bp.type='bandpass';bp.Q.value=1.2;
-      bp.frequency.setValueAtTime(250,t0);bp.frequency.exponentialRampToValueAtTime(3500,t0+0.45);g.gain.value=num('sfxVol')*1.6*amt;s.connect(bp);bp.connect(g);g.connect(oc.destination);s.start(t0)};
+      bp.frequency.setValueAtTime(250,t0);bp.frequency.exponentialRampToValueAtTime(3500,t0+0.45);g.gain.value=num('sfxVol')*1.6*amt;s.connect(bp);bp.connect(g);g.connect(finalOut);s.start(t0)};
     list.forEach((it,i)=>{if(i>0&&list[i-1].teaser)whoosh(starts[i]+0.02,1);
       zooms.forEach(z=>{const a=z.t-0.12;if(a>=it.s&&a<it.e)whoosh(starts[i]+a-it.s+0.02,0.6)})})}
   return oc.startRendering()}
