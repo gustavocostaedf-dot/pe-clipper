@@ -2269,7 +2269,7 @@ $('hooksBtn').onclick=()=>{if(!loaded||!segs.length)return toast('Monte o corte 
   $('hooksGo').onclick=()=>{const orig=$('title').value,ins=[...box.querySelectorAll('.hookIn')];ins.forEach((e,i)=>{const t=e.value.trim();if(!t)return;$('title').value=t;titleAuto=false;const p=snap();p.hook='ABC'[i];queue.push(p)});
     $('title').value=orig;renderQueue();box.innerHTML='';toast('3 ganchos na fila ✅')}};
 // agenda
-const SLOTS=['12:00','19:00'],DOW=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const SLOTS=['11:00','17:05','20:45'],DOW=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 function agendaSlots(n){const out=[];const d=new Date();let day=new Date(d.getFullYear(),d.getMonth(),d.getDate());let si=SLOTS.findIndex(s=>{const[h,m]=s.split(':');return d.getHours()*60+d.getMinutes()+30<(+h)*60+(+m)});if(si<0){si=0;day.setDate(day.getDate()+1)}
   for(let i=0;i<n;i++){out.push(`${DOW[day.getDay()]} ${String(day.getDate()).padStart(2,'0')}/${String(day.getMonth()+1).padStart(2,'0')} · ${SLOTS[si]}`);si++;if(si>=SLOTS.length){si=0;day.setDate(day.getDate()+1)}}return out}
 $('agendaBtn').onclick=()=>{const box=$('agendaBox');if(!queue.length){box.innerHTML='<div class="hint">A fila está vazia. Adicione cortes à fila primeiro.</div>';return}
@@ -2474,6 +2474,118 @@ function renderEstilosVisuais(){
   $('autoBtn').onclick=editarAutomatico;$('prevBtn').onclick=previa10s;$('repBtn').onclick=detectarRepetidas;
   renderEstilosVisuais();
 })();
+// v17: Score 100, categoria, pergunta, atalhos de teclado, status por corte, múltiplos projetos
+// =================== Score 0-100 (PE.Clipper Intelligence Fase 1) ===================
+const CAT_RE={
+  'polêmica':/absurd|polem|surreal|vergonha|vexame|rebaix|punicao|cartao|expuls|penalti|erro de arbitr|antidesport|antiético|roubad|golpe/i,
+  'declaração':/declarou|afirma|disse que|falou que|garantiu|revelou|admitiu|confirmou|negou|anunc|promete/i,
+  'resenha':/k{3,}|haha|rs{2,}|zoa|piada|brincadeira|risada|zoacao|moleque|caceta/i,
+  'notícia':/transfer|contratacao|rescisao|renova|acordo|mudanca|saida|saiu do|chega ao|oficial|exclusiv/i,
+  'debate':/discordo|concordo|divergir|debate|opiniao|penso que|na minha opin|certo ou errado/i
+};
+function categoriaDe(txt){const t=normTxt(txt);for(const [k,r] of Object.entries(CAT_RE))if(r.test(t))return k;return 'geral'}
+const SCORE_CLASS=n=>n>=90?'💎 Diamante':n>=80?'🥇 Ouro':n>=70?'🥈 Prata':'⚪ baixa prioridade';
+function viralScore100(s,e){
+  const base=viralScore(s,e),d=Math.max(0.5,e-s);
+  const words=capSrc().filter(c=>c.e>s&&c.s<e).map(c=>c.t).join(' '),t=normTxt(words);
+  // Atualidade (25): palavras de atualidade + categoria notícia pontua mais
+  const atualW=(t.match(/\b(hoje|ontem|agora|essa semana|rodada|ultimo jogo|acabou de|exclusiv|urgente|bomba)\b/g)||[]).length;
+  const pA=Math.min(25,(atualW*4)+(categoriaDe(words)==='notícia'?15:0)+10);
+  // Afinidade (25): clube detectado + categoria forte
+  const cl=futTeam()?1:0,cat=categoriaDe(words);
+  const pAf=Math.min(25,10+cl*8+(cat==='polêmica'||cat==='debate'?7:cat==='resenha'?5:0));
+  // Retenção (20): energia + ritmo de fala
+  const pR=Math.min(20,base.energia*3+base.fala*4);
+  // Discussão (20): polêmica + palavrões censurados + pontuação forte
+  const excl=(words.match(/[!?]/g)||[]).length,cens=(words.match(/\*/g)||[]).length;
+  const pD=Math.min(20,(cat==='polêmica'||cat==='debate'?8:0)+excl*0.5+cens*0.8+cl*4);
+  // Edição (10): duração dentro do ideal (20-55s)
+  const pE=d>=20&&d<=55?10:d>=15&&d<=70?7:d>=10?4:2;
+  const nota=Math.round(pA+pAf+pR+pD+pE);
+  return {nota,classe:SCORE_CLASS(nota),categoria:cat,clube:futTeam()?.[0]||null,parts:{atual:pA,afin:pAf,ret:pR,disc:pD,edit:pE}};
+}
+function perguntaComentario(cat,clube){
+  const C=(clube||'TIME').toUpperCase();
+  const map={'polêmica':[`Isso foi justo ou não?`,`O que você achou dessa decisão?`,`Concorda ou é absurdo?`],
+    'resenha':[`Quem falou a melhor frase?`,`Você riu? Comenta aí 😂`,`Isso é zoeira ou verdade?`],
+    'notícia':[`Boa ou ruim pro ${C}?`,`Isso muda alguma coisa?`,`Esperado ou surpresa?`],
+    'declaração':[`Você acredita nele?`,`Falou a verdade ou tá mentindo?`,`Ele tem razão?`],
+    'debate':[`Qual lado você fica?`,`Quem está certo?`,`O que você acha?`],
+    'geral':[`O que você achou?`,`Comenta aí 👇`,`Concorda?`]};
+  const list=map[cat]||map.geral;return list[Math.floor(Math.random()*list.length)];
+}
+// Expande showScore para mostrar nota 100
+const _showScore=showScore;showScore=function(){
+  if(!loaded||!segs.length){$('scoreBox').textContent='Monte o corte primeiro.';return}
+  const tot=segs.reduce((a,x)=>a+x.e-x.s,0),sc=segs.map(x=>viralScore100(x.s,x.e));
+  const nota=Math.round(sc.reduce((a,x,i)=>a+x.nota*(segs[i].e-segs[i].s),0)/Math.max(1,tot));
+  const cl=sc[0].clube?` · ${sc[0].clube}`:'',cat=sc[0].categoria;
+  const pQ=perguntaComentario(cat,sc[0].clube);
+  $('scoreBox').innerHTML=`<div style="font-size:18px"><b>${SCORE_CLASS(nota)} · ${nota}/100</b></div>
+    <div class="hint">Categoria: <b>${cat}</b>${cl}</div>
+    <div class="hint">Atualidade ${sc[0].parts.atual}/25 · Afinidade ${sc[0].parts.afin}/25 · Retenção ${sc[0].parts.ret.toFixed(0)}/20 · Discussão ${sc[0].parts.disc.toFixed(0)}/20 · Edição ${sc[0].parts.edit}/10</div>
+    <div style="background:#1a1a22;padding:8px;border-radius:6px;margin-top:6px"><b>💬 Pergunta sugerida:</b><br>${esc(pQ)}</div>`;
+}
+// =================== Status por corte na fila ===================
+const STATUS=['pendente','aprovado','exportado','agendado','publicado'];
+const _renderQueue=renderQueue;renderQueue=function(){_renderQueue();
+  const box=$('queueList');[...box.querySelectorAll('.item')].forEach((d,i)=>{const q=queue[i];if(!q)return;
+    if(d.querySelector('.statusSel'))return;
+    const st=q.status||'pendente',sel=document.createElement('select');sel.className='statusSel';sel.style.cssText='font-size:11px;background:#1a1a22;color:#fff;border:1px solid #333;border-radius:4px;padding:2px 4px;margin-left:6px';
+    STATUS.forEach(s=>{const o=new Option(s,s);if(s===st)o.selected=true;sel.appendChild(o)});
+    sel.onchange=ev=>{q.status=sel.value;ev.stopPropagation();storeQueue()};
+    sel.onclick=ev=>ev.stopPropagation();
+    const row=d.querySelector('.r');row.insertBefore(sel,row.lastElementChild);
+    if(st!=='pendente'){const b=d.querySelector('b');b.style.opacity=st==='publicado'?0.5:0.8;b.insertAdjacentHTML('afterbegin',st==='publicado'?'✅ ':st==='exportado'?'📤 ':st==='agendado'?'📅 ':'👍 ')}
+  })};
+function storeQueue(){if(curFile)try{localStorage.setItem('peclipper_queue_'+curFile.name,JSON.stringify(queue))}catch(e){}}
+// =================== Múltiplos projetos ===================
+const PROJ_PREFIX='peclipper_namedproj:';
+function listNamedProjects(){const out=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(PROJ_PREFIX))try{const d=JSON.parse(localStorage.getItem(k));out.push({key:k,name:k.slice(PROJ_PREFIX.length),savedAt:d.saved||0,file:d.file||'?',queueLen:(d.queue||[]).length})}catch(e){}}return out.sort((a,b)=>b.savedAt-a.savedAt)}
+function saveNamedProject(name){try{const d=projData();d.name=name;localStorage.setItem(PROJ_PREFIX+name,JSON.stringify(d));return true}catch(e){toast('Sem espaço pra salvar. Use Baixar projeto.');return false}}
+function loadNamedProject(name){try{const d=JSON.parse(localStorage.getItem(PROJ_PREFIX+name));if(!d)return false;loadProj(d);return true}catch(e){return false}}
+function deleteNamedProject(name){try{localStorage.removeItem(PROJ_PREFIX+name);return true}catch(e){return false}}
+function renderProjectsList(){const list=listNamedProjects(),box=$('projListBox');if(!box)return;
+  if(!list.length){box.innerHTML='<div class="hint">Nenhum projeto salvo ainda. Use "💾 Salvar projeto" pra começar.</div>';return}
+  box.innerHTML=list.map(p=>`<div class="item" style="padding:8px"><div class="r"><b style="flex:1">${esc(p.name)}</b><span class="hint">${p.queueLen} corte(s)</span><button class="btn xs" data-a="load" data-n="${esc(p.name)}">Abrir</button><button class="btn xs" data-a="del" data-n="${esc(p.name)}">✕</button></div><div class="hint">📁 ${esc(p.file)} · ${new Date(p.savedAt).toLocaleString('pt-BR').slice(0,16)}</div></div>`).join('');
+  box.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const n=b.dataset.n;
+    if(b.dataset.a==='load'){if(loadNamedProject(n))toast(`Projeto "${n}" aberto`);else toast('Erro ao abrir')}
+    else if(b.dataset.a==='del'){if(confirm(`Apagar o projeto "${n}"?`)){deleteNamedProject(n);renderProjectsList()}}};
+}
+// =================== Atalhos de teclado ===================
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='TEXTAREA'||e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(!loaded)return;
+  const k=e.key.toLowerCase();let handled=true;
+  if(k===' '||k==='k'){togglePlay()}
+  else if(k==='j'){vid.currentTime=Math.max(0,vid.currentTime-5)}
+  else if(k==='l'){vid.currentTime=Math.min(vid.duration,vid.currentTime+5)}
+  else if(k==='arrowleft'){vid.currentTime=Math.max(0,vid.currentTime-(e.shiftKey?10:1))}
+  else if(k==='arrowright'){vid.currentTime=Math.min(vid.duration,vid.currentTime+(e.shiftKey?10:1))}
+  else if(k===','){vid.currentTime=Math.max(0,vid.currentTime-1/30)}
+  else if(k==='.'){vid.currentTime=Math.min(vid.duration,vid.currentTime+1/30)}
+  else if(k==='i'){$('inBtn')&&$('inBtn').click()}
+  else if(k==='o'){$('outBtn')&&$('outBtn').click()}
+  else if(k==='s'){$('qAdd')&&$('qAdd').click()}
+  else if(k==='n'&&queue.length){const next=queue.findIndex(q=>(q.status||'pendente')==='pendente');if(next>=0){applySnap(queue[next]);toast(`Corte ${next+1} aberto (N)`)}}
+  else handled=false;
+  if(handled)e.preventDefault();
+});
+// =================== UI: cartão de Projetos e ajuda de atalhos ===================
+(function(){const tc=$('turboCard');if(!tc)return;
+  const sec=document.createElement('div');sec.style.marginTop='12px';
+  sec.innerHTML=`<h4 style="margin-top:6px">📚 Projetos salvos</h4>
+  <div class="row" style="gap:6px"><input type="text" id="projName" placeholder="Nome do projeto (ex.: Quebrada FC 04/12)" style="flex:1"><button class="btn sm pri" id="projSaveBtn">💾 Salvar</button></div>
+  <div id="projListBox" style="margin-top:6px;max-height:300px;overflow:auto"></div>
+  <h4 style="margin-top:12px">⌨️ Atalhos de teclado</h4>
+  <div class="hint" style="line-height:1.6"><b>Espaço / K</b> play/pausa · <b>J / L</b> ±5 s · <b>←/→</b> ±1 s (<b>Shift</b> ±10 s) · <b>, / .</b> ±1 quadro · <b>I</b> marca início · <b>O</b> marca fim · <b>S</b> adiciona à fila · <b>N</b> próximo corte pendente da fila</div>`;
+  tc.appendChild(sec);
+  $('projSaveBtn').onclick=()=>{const n=$('projName').value.trim();if(!n)return toast('Dê um nome ao projeto');if(saveNamedProject(n)){$('projName').value='';renderProjectsList();toast(`"${n}" salvo`)}};
+  renderProjectsList();
+})();
+// Status default pros itens novos da fila
+const _snap17=snap;snap=function(){const p=_snap17();p.status=p.status||'pendente';return p};
 </script>
 </body>
 </html>
