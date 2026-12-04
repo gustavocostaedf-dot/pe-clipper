@@ -554,6 +554,7 @@ vid.addEventListener('loadedmetadata',()=>{
   ['playBtn','inBtn','outBtn','exportBtn','addCap','thumbBtn','addSegBtn','zoomHereBtn','autoZoom','aiBtn','silBtn','srBtn','trCapBtn','srtBtn','teaserAuto','teaserHere','teaserPrev','bleepHere','bleepTr','bleepAuto','qAdd','projSave'].forEach(i=>$(i).disabled=false);
   $('aiStatus').textContent='Pronto. Preencha o contexto (e a transcrição, se tiver) e clique em Encontrar melhores cortes.';
   vid.currentTime=0;refreshAll();checkResume();analyze().catch(()=>{}).finally(()=>{if($('teaserOn').checked)autoTeaser(true)});
+  if($('aiTr')&&$('aiTr').value.trim()&&$('autoCapOn').checked&&typeof capsFromTranscript==='function'){try{capMaster=null;capsFromTranscript(true)}catch(e){console.warn('autoCaps on load',e)}}
 });
 
 let actx,vGain,spk,recDest,mGain,bGain,toneGain,bleepOn=false;
@@ -1333,6 +1334,7 @@ function snapPeak(t,d){if(!env)return t;const sm=smooth(env,2);let best=-1,bi=-1
   for(let i=Math.max(0,Math.floor((t-0.5)/ENV_DT));i<=Math.min(sm.length-1,Math.ceil((t+0.5)/ENV_DT));i++)if(sm[i]>best){best=sm[i];bi=i}
   return bi<0?t:Math.max(0,bi*ENV_DT-d/2)}
 async function autoBleep(silent){
+  if(!curFile||!loaded)return;
   try{await analyze()}catch(e){}
   const d=Math.max(0.7,num('bleepDur')),inCut=t=>segs.some(s=>t>=s.s-0.5&&t<=s.e+0.5)||(teaserItem()&&t>=teaser.s-0.5&&t<=teaser.s+num('teaserDur')+0.5);let n=0;
   caps.forEach(c=>{const words=String(c.t).trim().split(/\s+/).filter(Boolean);if(!words.some(isBadWord))return;
