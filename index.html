@@ -2929,6 +2929,73 @@ function drawWmFree(wm){if(!wm&&!logoImg)return;const k=Math.min(W,H)/1080;
   if(wm){ctx.textAlign='left';ctx.lineWidth=fs*.15;ctx.strokeStyle='rgba(0,0,0,.6)';ctx.strokeText(wm,bx+ls+gap,by+hh/2);ctx.fillStyle='#fff';ctx.fillText(wm,bx+ls+gap,by+hh/2)}
   ctx.restore();
 }
+// v21: Arranjo automático — editor escolhe animação, SFX e posição da wm baseado no corte
+// =================== Regras automáticas ===================
+// Animação do título por categoria
+const ANIM_BY_CAT={'polêmica':'stamp','resenha':'bounce','notícia':'slideL','declaração':'zoomIn','debate':'flip','geral':'stamp'};
+// SFX disparados por palavras na transcrição
+const SFX_TRIGGERS=[
+  {re:/\b(gol|campe[aã]o|ganhou|vit[óo]ria)\b/i,sfx:'horn',offset:0},
+  {re:/\b(absurd|surreal|n[aã]o acredito|incr[íi]vel|chocante)\b/i,sfx:'scratch',offset:0},
+  {re:/\b(exclusiv|bomba|urgente|aten[çc][aã]o|not[íi]cia)\b/i,sfx:'beep',offset:0},
+  {re:/\b(palpite|aposto|chutaria|aposta)\b/i,sfx:'drumroll',offset:-1.2},
+  {re:/\*{2,}/,sfx:'boing',offset:0.1},
+  {re:/\b(k{3,}|haha{2,}|rs{2,})\b/i,sfx:'risada',offset:0}
+];
+function autoArranjar(){
+  if(!loaded||!segs.length)return toast('Monte o corte primeiro');
+  const sg=segs[sel];const sc=viralScore100(sg.s,sg.e);let n=0;
+  // 1) Animação do título baseada na categoria detectada
+  const anim=ANIM_BY_CAT[sc.categoria]||'stamp';
+  if($('titleAnim'))$('titleAnim').value=anim;n++;
+  // 2) SFX automáticos: percorre legendas e dispara triggers
+  const cs=capSrc().filter(c=>c.e>sg.s&&c.s<sg.e);
+  const novosSfx=[];
+  cs.forEach(c=>{for(const tr of SFX_TRIGGERS){if(tr.re.test(c.t)){const t=Math.max(sg.s+0.05,Math.min(sg.e-0.1,c.s+(tr.offset||0)));
+    // evita duplicatas próximas (mesmo tipo em 1.5s)
+    if(!novosSfx.some(x=>x.type===tr.sfx&&Math.abs(x.t-t)<1.5)&&!sfxList.some(x=>x.type===tr.sfx&&Math.abs(x.t-t)<1.5))
+      novosSfx.push({t,type:tr.sfx,auto:true});break}}});
+  sfxList.push(...novosSfx);sfxList.sort((a,b)=>a.t-b.t);renderSfxUI&&renderSfxUI();n+=novosSfx.length;
+  // 3) Marca d'água: posiciona pra fugir do título e das áreas cobertas
+  if($('wmPos')){const tY=num('titleY'),cY=num('capY');
+    const wmPos=tY<0.3?'free':'free';$('wmPos').value='free';
+    // Põe wm num canto livre: longe do título e das legendas
+    // Padrão: esquerda-alto se título em baixo; esquerda-baixo se título em cima
+    let wx=0.08,wy=tY>0.5?0.12:0.88;
+    // Evita colidir com legendas
+    if(Math.abs(wy-cY)<0.08)wy=wy<0.5?0.06:0.94;
+    $('wmX').value=wx.toFixed(2);$('wmY').value=wy.toFixed(2);n++;}
+  draw();
+  toast(`🤖 Arranjo automático: animação "${TITLE_ANIMS[anim]}", ${novosSfx.length} SFX, wm reposicionada. (${sc.categoria}${sc.clube?' · '+sc.clube:''})`);
+  return{anim,sfx:novosSfx.length,categoria:sc.categoria,clube:sc.clube};
+}
+function limparAutomacoes(){
+  // Tira animação
+  if($('titleAnim'))$('titleAnim').value='none';
+  // Remove só os SFX marcados como auto, mantendo os manuais
+  sfxList=sfxList.filter(s=>!s.auto);renderSfxUI&&renderSfxUI();
+  // Reseta wm pra base direita
+  if($('wmPos'))$('wmPos').value='br';
+  draw();toast('🧹 Automações removidas (manuais mantidos)');
+}
+function limparTudoAuto(){
+  if($('titleAnim'))$('titleAnim').value='none';
+  sfxList=[];renderSfxUI&&renderSfxUI();
+  if($('wmPos'))$('wmPos').value='br';
+  draw();toast('🧹 Tudo limpo');
+}
+// =================== UI ===================
+(function(){const tc=$('turboCard');if(!tc)return;const sec=document.createElement('div');sec.style.marginTop='12px';
+  sec.innerHTML=`<h4 style="margin-top:6px">🤖 Arranjo automático</h4>
+  <div class="hint">O editor lê o corte, detecta categoria, palavras-chave e aplica: animação de título, SFX e posição da marca d'água. Você pode trocar ou remover cada coisa depois.</div>
+  <label class="inl" style="margin-top:6px"><input type="checkbox" id="autoArrOn"> Aplicar ao rodar "🎯 Editar automático"</label>
+  <div class="row" style="flex-wrap:wrap;margin-top:6px"><button class="btn sm pri" id="autoArrBtn">🤖 Arranjar automático</button><button class="btn sm" id="autoArrClear">🧹 Tirar só os automáticos</button><button class="btn sm" id="autoArrClearAll">🧹 Tirar tudo</button></div>`;
+  tc.appendChild(sec);
+  $('autoArrBtn').onclick=autoArranjar;$('autoArrClear').onclick=limparAutomacoes;$('autoArrClearAll').onclick=limparTudoAuto;
+})();
+// Integra ao "Editar automático" quando o checkbox estiver ligado
+const _editAut21=typeof editarAutomatico==='function'?editarAutomatico:null;
+if(_editAut21){editarAutomatico=async function(){const r=await _editAut21();try{if($('autoArrOn')?.checked)autoArranjar()}catch(e){}return r}}
 </script>
 </body>
 </html>
