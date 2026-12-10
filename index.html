@@ -3223,6 +3223,50 @@ applyTeaserTitle=function(force){
   $('titleLock').addEventListener('change',upd);
   setInterval(upd,800);upd();
 })();
+// v28: modo nicho em 1 clique, modo simples/avançado, checklist melhorado
+// ---- Modo nicho ----
+const NICHOS={
+  futebol:{label:'⚽ Futebol',style:{mode:'cover',font:'Anton',titleBg:'#fe2c55',titleBgOn:true,titleColor:'#ffffff',capColor:'#ffffff',capHi:'#ffd60a',capStroke:'#000000',capStyle:'keyword',capY:'0.72',titleY:'0.16',titleSize:'64'},tags:'#futebol #brasileirao',niche:'futebol',anim:'stamp'},
+  gameplay:{label:'🎮 Gameplay',style:{mode:'blur',font:'Anton',titleBg:'#111111',titleBgOn:true,titleColor:'#25f4ee',capColor:'#25f4ee',capHi:'#ffffff',capStroke:'#000000',capStyle:'keyword',capY:'0.78',zoomAmt:'0.35'},tags:'#gta6 #gameplay #gaming',niche:'gameplay',anim:'pop'},
+  podcast:{label:'🎙️ Podcast',style:{mode:'blur',font:'Poppins',titleBg:'#fe2c55',titleBgOn:true,titleColor:'#ffffff',capColor:'#ffffff',capHi:'#25f4ee',capStroke:'#000000',capStyle:'karaoke',capY:'0.7',titleY:'0.18'},tags:'#podcast #cortes #resenha',niche:'podcast',anim:'slideL'}
+};
+function aplicarNicho(k){const n=NICHOS[k];if(!n)return;
+  try{applyStyle(Object.assign({},currentStyle(),n.style))}catch(e){}
+  if($('tagsFixed'))$('tagsFixed').value=n.tags;
+  if($('aiNiche'))$('aiNiche').value=n.niche;
+  if($('titleAnim'))$('titleAnim').value=n.anim;
+  draw();toast(`${n.label}: estilo, hashtags e animação aplicados`);}
+// ---- Modo simples ----
+function setModoSimples(on){const tc=$('turboCard');if(tc)tc.style.display=on?'none':'';
+  // esconde seções avançadas (censurar, zoom, música) no modo simples
+  document.querySelectorAll('aside > details').forEach(d=>{const sum=(d.querySelector('summary')?.textContent||'');
+    if(/censurar palavr|zoom nos momentos|m[úu]sica e [áa]udio|modelos de estilo|resultados do canal|projeto/i.test(sum))d.dataset.adv='1';});
+  document.querySelectorAll('aside > details[data-adv]').forEach(d=>{if(on)d.style.display='none';else if(d.dataset.petab===window.__petab||!window.__petab)d.style.display='';});
+  try{localStorage.setItem('peclipper_simples',on?'1':'0')}catch(e){}}
+// ---- Checklist melhorado (adiciona avisos) ----
+const _preCheck28=preCheck;preCheck=async function(){const out=await _preCheck28();
+  try{
+    // título em área coberta
+    if($('title').value.trim()&&typeof titleOverlapsTT==='function'&&st.aspect==='9:16'&&titleOverlapsTT())
+      out.push({txt:'📍 O <b>título</b> está sob a UI do TikTok (botões ou rodapé). Mova em "Título" ou use posição mais central.'});
+    // sem hashtag
+    if(!$('tagsFixed').value.trim()&&!$('credits').value.trim())
+      out.push({txt:'🏷️ Sem hashtags do criador nem créditos. Preencha "Criador" e "Hashtags fixas" pra não postar sem tag.'});
+  }catch(e){}
+  return out;};
+// ---- UI ----
+(function(){const tc=$('turboCard');if(!tc)return;const sec=document.createElement('div');sec.style.marginTop='12px';sec.id='nichoBox';
+  sec.innerHTML=`<h4 style="margin-top:6px">⚡ Modo nicho (1 clique)</h4>
+  <div class="hint">Aplica estilo + hashtags + animação do nicho de uma vez.</div>
+  <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${Object.entries(NICHOS).map(([k,n])=>`<button class="btn sm" data-nicho="${k}">${n.label}</button>`).join('')}</div>`;
+  tc.appendChild(sec);
+  sec.querySelectorAll('button[data-nicho]').forEach(b=>b.onclick=()=>aplicarNicho(b.dataset.nicho));
+  // Toggle modo simples na barra de ações
+  const quick=$('peQuickBar');if(quick){const t=document.createElement('button');t.className='btn sm';t.id='modoSimplesBtn';t.style.flex='1';t.textContent='🙈 Simples';
+    let on=false;try{on=localStorage.getItem('peclipper_simples')==='1'}catch(e){}
+    t.onclick=()=>{on=!on;setModoSimples(on);t.textContent=on?'🔎 Avançado':'🙈 Simples';t.classList.toggle('pri',on)};
+    quick.appendChild(t);if(on){setModoSimples(true);t.textContent='🔎 Avançado';t.classList.add('pri')}}
+})();
 </script>
 </body>
 </html>
