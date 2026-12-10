@@ -3022,6 +3022,37 @@ const FREE_SFX=[
   <div style="margin-top:6px">${FREE_SFX.map(s=>`<div class="row" style="padding:4px 0"><a href="${s.url}" target="_blank" rel="noopener" class="btn xs" style="text-decoration:none">${s.name}</a><span class="hint" style="flex:1;margin-left:8px">${esc(s.note)}</span></div>`).join('')}</div>`;
   lib.parentElement.appendChild(extra);
 })();
+// v23: Abas (Cortar / Estilo / Produção) + barra fixa com ações principais
+(function(){const aside=document.querySelector('aside');if(!aside)return;
+  const MAP=[
+    {tab:'cortar',re:/viralizar|trechos do corte|formato e enquadramento|zoom nos momentos/i},
+    {tab:'estilo',re:/t[íi]tulo \(gancho\)|legendas|censurar palavr|m[úu]sica e [áa]udio|marca d'[áa]gua|modelos de estilo/i},
+    {tab:'producao',re:/resultados do canal|fila de cortes|^.*projeto.*$|exporta[çc][ãa]o/i}
+  ];
+  // Assigna cada <details> de topo
+  [...aside.children].forEach(el=>{if(el.tagName!=='DETAILS')return;const sum=(el.querySelector('summary')?.textContent||'');
+    let tab='cortar';for(const m of MAP){if(m.re.test(sum)){tab=m.tab;break}}el.dataset.petab=tab;el.open=false});
+  // Barra de abas
+  const bar=document.createElement('div');bar.id='peTabBar';
+  bar.style.cssText='display:flex;gap:4px;position:sticky;top:0;background:#0e0e14;z-index:60;padding:8px 0;margin-bottom:6px;border-bottom:1px solid #222';
+  const tabs=[['cortar','✂️ Cortar'],['estilo','🎨 Estilo'],['producao','🚀 Produção']];
+  bar.innerHTML=tabs.map(([k,n])=>`<button class="btn sm petab" data-tab="${k}" style="flex:1;font-size:13px">${n}</button>`).join('');
+  aside.insertBefore(bar,aside.firstChild);
+  // Barra fixa de ações (sempre visível)
+  const act=document.createElement('div');act.id='peQuickBar';
+  act.style.cssText='display:flex;gap:6px;margin-bottom:8px';
+  act.innerHTML='<button class="btn sm pri" id="qExport" style="flex:2">▶️ Exportar corte</button><button class="btn sm" id="qQueueAdd" style="flex:1">➕ Fila</button>';
+  bar.after(act);
+  $('qExport').onclick=()=>$('exportBtn')&&$('exportBtn').click();
+  $('qQueueAdd').onclick=()=>$('qAdd')&&$('qAdd').click();
+  function show(t){[...aside.children].forEach(el=>{if(el.id==='peTabBar'||el.id==='peQuickBar')return;if(el.dataset.petab)el.style.display=(el.dataset.petab===t)?'':'none'});
+    bar.querySelectorAll('.petab').forEach(b=>{b.classList.toggle('pri',b.dataset.tab===t)});
+    // Abre o primeiro details da aba pra não ficar tudo fechado
+    const first=[...aside.children].find(el=>el.dataset&&el.dataset.petab===t&&el.tagName==='DETAILS');if(first)first.open=true;
+    window.__petab=t;}
+  bar.querySelectorAll('.petab').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+  show('cortar');
+})();
 </script>
 </body>
 </html>
