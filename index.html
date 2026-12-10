@@ -1415,7 +1415,7 @@ Responda só JSON com as legendas que mudaram: {"correcoes":[{"i":0,"t":"texto c
 let results=[];try{results=JSON.parse(localStorage.getItem('peclipper_results')||'[]')}catch(e){results=[]}
 function storeResults(){try{localStorage.setItem('peclipper_results',JSON.stringify(results))}catch(e){}}
 const numFmt=n=>n==null?'–':n>=1e6?(n/1e6).toFixed(1).replace('.0','')+' mi':n>=1e3?(n/1e3).toFixed(1).replace('.0','')+' mil':String(n);
-const bucket=d=>d<30?'até 30s':d<46?'30–45s':d<61?'45–60s':'mais de 60s';
+const bucket=d=>d==null?'duração ?':d<30?'até 30s':d<46?'30–45s':d<61?'45–60s':'mais de 60s';
 function resultStats(){const v=results.filter(r=>r.views!=null&&!r.paid);if(!v.length)return null;
   const avg=a=>a.reduce((s,r)=>s+r.views,0)/a.length,group=k=>{const m={};v.forEach(r=>{const g=k(r)||'(sem criador)';(m[g]=m[g]||[]).push(r)});return Object.entries(m).map(([g,a])=>({g,n:a.length,avg:avg(a)})).sort((a,b)=>b.avg-a.avg)};
   const sorted=v.slice().sort((a,b)=>b.views-a.views);
@@ -1423,7 +1423,7 @@ function resultStats(){const v=results.filter(r=>r.views!=null&&!r.paid);if(!v.l
 function renderResults(){const box=$('resList');box.innerHTML='';
   results.slice().reverse().forEach(r=>{const d=document.createElement('div');d.className='item';
     d.innerHTML=`<div class="r"><b style="flex:1">${esc(r.title||'(sem título)')}</b><button class="x" title="Apagar">✕</button></div>
-<div class="hint">${esc(r.creator||'sem criador')} · ${fmt(r.dur).replace(/\.\d$/,'')} · ${r.teaser==null?'chamada ?':r.teaser?'com chamada':'sem chamada'}${r.paid?' · <b>promovido</b>':''} · ${new Date(r.date).toLocaleDateString('pt-BR')}</div>
+<div class="hint">${esc(r.creator||'sem criador')} · ${r.dur==null?'duração ?':fmt(r.dur).replace(/\.\d$/,'')} · ${r.teaser==null?'chamada ?':r.teaser?'com chamada':'sem chamada'}${r.paid?' · <b>promovido</b>':''} · ${new Date(r.date).toLocaleDateString('pt-BR')}</div>
 <div class="g2"><label>Visualizações <input type="number" min="0" inputmode="numeric" value="${r.views??''}" data-k="views"></label><label>Curtidas <input type="number" min="0" inputmode="numeric" value="${r.likes??''}" data-k="likes"></label></div>`;
     d.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{const v=inp.value.trim();r[inp.dataset.k]=v===''?null:Math.max(0,Math.round(+v));storeResults();renderResultSummary()});
     d.querySelector('.x').onclick=()=>{results.splice(results.indexOf(r),1);storeResults();renderResults()};box.appendChild(d)});
