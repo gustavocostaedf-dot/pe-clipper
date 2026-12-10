@@ -3053,6 +3053,76 @@ const FREE_SFX=[
   bar.querySelectorAll('.petab').forEach(b=>b.onclick=()=>show(b.dataset.tab));
   show('cortar');
 })();
+// v24: Live inteira -> fila cheia, processar fila em lote, copiar da última live
+// ---- Título automático a partir do trecho mais forte do corte ----
+function autoTituloFromCut(s,e){const cs=capSrc().filter(c=>c.e>s&&c.s<e);if(!cs.length)return null;
+  // escolhe a legenda com mais energia/impacto (exclamação, palavrão, caixa alta implícita)
+  let best=null,bestSc=-1;cs.forEach(c=>{const t=c.t.trim();if(t.split(/\s+/).length<3)return;
+    const sc=(t.match(/[!?]/g)||[]).length*2+(t.match(/\*/g)||[]).length+(normTxt(t).match(/\b(gol|absurd|nunca|sempre|voc[êe]|ningu[ée]m)\b/g)||[]).length;
+    if(sc>bestSc){bestSc=sc;best=t}});
+  if(!best)best=cs[Math.floor(cs.length/2)].t;
+  best=best.replace(/[.]+$/,'').trim();const w=best.split(/\s+/);if(w.length>8)best=w.slice(0,8).join(' ');
+  return best.toUpperCase();}
+// ---- Analisar live inteira e encher a fila ----
+async function analisarLiveInteira(){
+  if(!loaded)return toast('Abra um vídeo primeiro');
+  const btn=$('liveFullBtn');if(btn){btn.disabled=true;btn.textContent='Analisando a live…'}
+  try{
+    const N=+($('liveN')?.value||6),L=+($('aiLen').value||35);
+    try{await analyze()}catch(e){}
+    let cands=env?hotWindows(L,N*3):[];
+    if(!cands.length){for(let i=0;i<N;i++){const st=(vid.duration-L)*(i+0.5)/N;cands.push({s:Math.max(0,st),e:Math.min(vid.duration,st+L)})}}
+    // alinha às frases e pontua
+    const scored=cands.map(c=>{let s0=c.s,e0=c.e;if($('snapOn')?.checked&&capSrc().length){s0=snapStart(s0);e0=Math.min(vid.duration,snapEnd(e0))}
+      if(e0-s0<10)e0=Math.min(vid.duration,s0+L);const sc=viralScore100(s0,e0);return{s:s0,e:e0,nota:sc.nota,cat:sc.categoria,clube:sc.clube}}).filter(x=>x.e-x.s>=8);
+    scored.sort((a,b)=>b.nota-a.nota);
+    const picked=[];for(const x of scored){if(picked.length>=N)break;if(picked.some(p=>x.s<p.e&&x.e>p.s))continue;picked.push(x)}
+    picked.sort((a,b)=>a.s-b.s);
+    if(!picked.length)return toast('Não achei cortes. Tente colar a transcrição no ✨ Viralizar.');
+    const origTitle=$('title').value,origSegs=segs.map(x=>({...x})),origSel=sel;
+    picked.forEach(x=>{segs=[{s:x.s,e:x.e}];sel=0;if(capMaster)syncCaps();
+      const t=autoTituloFromCut(x.s,x.e)||(x.cat+(x.clube?' · '+x.clube:'')).toUpperCase();$('title').value=t;titleAuto=false;
+      try{if($('liveAutoArr')?.checked)autoArranjar()}catch(e){}
+      const sn=snap();sn.status='pendente';sn.score=x.nota;queue.push(sn)});
+    segs=origSegs;sel=origSel;$('title').value=origTitle;if(capMaster)syncCaps();renderQueue();
+    const box=$('liveFullBox');if(box)box.innerHTML='<div class="hint">✅ '+picked.length+' cortes na fila, ordenados por tempo. Revise cada um na seção Fila (nota ⭐ ao lado).</div>'+picked.map((x,i)=>`<div class="row"><span class="num">${i+1}</span><b>${fmt(x.s)}→${fmt(x.e)}</b><span class="hint">${SCORE_CLASS(x.nota)} ${x.nota}</span></div>`).join('');
+    toast(`🎬 ${picked.length} cortes na fila (nota + energia)`);
+  }finally{if(btn){btn.disabled=false;btn.textContent='🎬 Analisar live inteira → encher a fila'}}
+}
+// ---- Processar a fila em lote (editar automático em todos) ----
+async function processarFilaLote(){
+  if(!queue.length)return toast('Fila vazia');
+  const btn=$('batchBtn');if(btn){btn.disabled=true}
+  const back=snap();let done=0;
+  for(let i=0;i<queue.length;i++){applySnap(queue[i]);await frame();
+    try{if(env||!loaded){}else await analyze()}catch(e){}
+    try{await tirarSilencios()}catch(e){}
+    try{autoArranjar()}catch(e){}
+    queue[i]=snap();queue[i].status=queue[i].status||'pendente';done++;
+    if(btn)btn.textContent=`Processando ${done}/${queue.length}…`}
+  applySnap(back);renderQueue();if(btn){btn.disabled=false;btn.textContent='⚙️ Editar automático em toda a fila'}
+  toast(`⚙️ ${done} cortes processados`);
+}
+// ---- Copiar config da última live ----
+function salvarUltimaConfig(){try{localStorage.setItem('peclipper_lastcfg',JSON.stringify({style:currentStyle(),aiCtx:$('aiCtx').value,tags:$('tagsFixed').value,credits:$('credits').value,saved:Date.now()}))}catch(e){}}
+function usarUltimaConfig(){let d;try{d=JSON.parse(localStorage.getItem('peclipper_lastcfg')||'null')}catch(e){}if(!d)return toast('Nenhuma config salva ainda. Exporte um corte primeiro.');
+  if(d.style)applyStyle(d.style);if(d.aiCtx!=null)$('aiCtx').value=d.aiCtx;if(d.tags!=null)$('tagsFixed').value=d.tags;if(d.credits!=null)$('credits').value=d.credits;
+  draw();toast('✅ Config da última live aplicada (estilo, hashtags, criador)');}
+// salva a config toda vez que exporta
+const _runExportCfg=runExport;runExport=async function(){const r=await _runExportCfg();if(r)salvarUltimaConfig();return r};
+// ---- UI ----
+(function(){const tc=$('turboCard');if(!tc)return;const sec=document.createElement('div');sec.style.marginTop='12px';
+  sec.innerHTML=`<h4 style="margin-top:6px">🎬 Live inteira → fila</h4>
+  <div class="hint">Analisa a live toda, escolhe os melhores momentos por energia + nota, alinha nas frases e enche a fila. Depois você só revisa.</div>
+  <div class="row" style="margin-top:6px"><label>Quantos cortes <input type="number" id="liveN" value="6" min="2" max="15" style="width:60px"></label><label class="inl"><input type="checkbox" id="liveAutoArr" checked> Arranjo automático em cada</label></div>
+  <button class="btn sm pri" id="liveFullBtn" style="margin-top:6px">🎬 Analisar live inteira → encher a fila</button>
+  <div id="liveFullBox" style="margin-top:6px"></div>
+  <h4 style="margin-top:14px">⚙️ Lote + reaproveitar</h4>
+  <div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn sm" id="batchBtn">⚙️ Editar automático em toda a fila</button><button class="btn sm" id="lastCfgBtn">♻️ Usar config da última live</button></div>
+  <div class="hint">Editar em lote roda tirar silêncios + arranjo automático em cada corte da fila. "Config da última live" traz estilo, hashtags e criador do último export.</div>`;
+  tc.appendChild(sec);
+  $('liveFullBtn').onclick=analisarLiveInteira;$('batchBtn').onclick=processarFilaLote;$('lastCfgBtn').onclick=usarUltimaConfig;
+})();
 </script>
 </body>
 </html>
