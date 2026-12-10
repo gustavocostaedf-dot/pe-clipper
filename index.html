@@ -3203,6 +3203,26 @@ renderProjectsList=function(){const list=listNamedProjects(),box=$('projListBox'
   $('projClientFilter').onchange=e=>{projClientFilter=e.target.value;renderProjectsList()};
   renderProjectsList();
 })();
+// v27: travar título quando o corte tem vários trechos (+ cadeado manual)
+const _applyTeaserTitle27=applyTeaserTitle;
+applyTeaserTitle=function(force){
+  // Não atualiza sozinho se: corte com vários trechos, ou cadeado manual ligado
+  const travaAuto=(segs.length>1)||($('titleLock')&&$('titleLock').checked);
+  if(!force&&travaAuto)return;
+  return _applyTeaserTitle27(force);
+};
+// Checkbox de cadeado + aviso visual
+(function(){const tf=$('titleFromTeaser');if(!tf)return;const row=tf.closest('label')||tf.parentElement;
+  const lk=document.createElement('label');lk.className='inl';lk.style.marginTop='4px';
+  lk.innerHTML='<input type="checkbox" id="titleLock"> 🔒 Travar título (não atualizar sozinho)';
+  row.after(lk);
+  const info=document.createElement('div');info.className='hint';info.id='titleLockInfo';info.style.marginTop='2px';
+  lk.after(info);
+  STYLE_IDS.push('titleLock');DEFAULTS.titleLock=false;
+  function upd(){const multi=segs.length>1;info.textContent=multi?'🔒 Título travado automaticamente (corte com vários trechos).':($('titleLock').checked?'🔒 Título travado manualmente.':'Título se atualiza a partir da fala da chamada.')}
+  $('titleLock').addEventListener('change',upd);
+  setInterval(upd,800);upd();
+})();
 </script>
 </body>
 </html>
