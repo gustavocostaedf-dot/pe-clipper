@@ -2658,6 +2658,110 @@ const _renderQueue18=renderQueue;renderQueue=function(){_renderQueue18();
       if(from===to||isNaN(from))return;const item=queue.splice(from,1)[0];queue.splice(to,0,item);renderQueue();storeQueue&&storeQueue();toast('Fila reordenada')});
   });
 };
+// v19: Efeitos sonoros (síntese + upload personalizado + timeline manual)
+// =================== Biblioteca de SFX sintetizados ===================
+const SFX_LIB={
+  boing:{name:'💢 Boing',dur:0.4,synth:(oc,t0,out,vol=1)=>{const o=oc.createOscillator(),g=oc.createGain();o.type='sine';
+    o.frequency.setValueAtTime(900,t0);o.frequency.exponentialRampToValueAtTime(180,t0+0.35);
+    g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(0.6*vol,t0+0.01);g.gain.exponentialRampToValueAtTime(0.001,t0+0.4);
+    o.connect(g);g.connect(out);o.start(t0);o.stop(t0+0.45)}},
+  horn:{name:'🎺 Air horn',dur:0.7,synth:(oc,t0,out,vol=1)=>{[400,600,800,1200].forEach((f,i)=>{const o=oc.createOscillator(),g=oc.createGain();
+    o.type=i<2?'sawtooth':'square';o.frequency.value=f;
+    g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(0.22*vol/(i+1),t0+0.02);g.gain.setValueAtTime(0.22*vol/(i+1),t0+0.55);g.gain.exponentialRampToValueAtTime(0.001,t0+0.68);
+    o.connect(g);g.connect(out);o.start(t0);o.stop(t0+0.72)})}},
+  beep:{name:'🚨 Beep alerta',dur:0.5,synth:(oc,t0,out,vol=1)=>{for(let i=0;i<3;i++){const t=t0+i*0.15,o=oc.createOscillator(),g=oc.createGain();
+    o.type='square';o.frequency.value=2200;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.35*vol,t+0.005);g.gain.setValueAtTime(0.35*vol,t+0.08);g.gain.linearRampToValueAtTime(0,t+0.1);
+    o.connect(g);g.connect(out);o.start(t);o.stop(t+0.12)}}},
+  shimmer:{name:'✨ Shimmer',dur:0.8,synth:(oc,t0,out,vol=1)=>{[2400,3200,4500,6000].forEach(f=>{const o=oc.createOscillator(),g=oc.createGain();
+    o.type='sine';o.frequency.value=f*(0.9+Math.random()*0.2);
+    g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(0.1*vol,t0+0.15);g.gain.linearRampToValueAtTime(0,t0+0.8);
+    o.connect(g);g.connect(out);o.start(t0);o.stop(t0+0.82)})}},
+  click:{name:'👆 Click',dur:0.08,synth:(oc,t0,out,vol=1)=>{const n=Math.floor(oc.sampleRate*0.05),b=oc.createBuffer(1,n,oc.sampleRate),d=b.getChannelData(0);
+    for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3);const s=oc.createBufferSource(),bp=oc.createBiquadFilter(),g=oc.createGain();
+    bp.type='highpass';bp.frequency.value=2000;g.gain.value=0.7*vol;s.buffer=b;s.connect(bp);bp.connect(g);g.connect(out);s.start(t0)}},
+  risada:{name:'😂 Risada',dur:1.0,synth:(oc,t0,out,vol=1)=>{[150,180,220,260].forEach((f,i)=>{for(let k=0;k<4;k++){const t=t0+k*0.18+i*0.02,o=oc.createOscillator(),g=oc.createGain();
+    o.type='sawtooth';o.frequency.setValueAtTime(f*(1+Math.random()*0.1),t);o.frequency.linearRampToValueAtTime(f*1.4,t+0.08);o.frequency.linearRampToValueAtTime(f*0.8,t+0.15);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.12*vol,t+0.02);g.gain.exponentialRampToValueAtTime(0.001,t+0.16);
+    o.connect(g);g.connect(out);o.start(t);o.stop(t+0.18)}})}},
+  drumroll:{name:'🥁 Drumroll',dur:1.5,synth:(oc,t0,out,vol=1)=>{const dur=1.5,n=Math.floor(oc.sampleRate*dur),b=oc.createBuffer(1,n,oc.sampleRate),d=b.getChannelData(0);
+    for(let i=0;i<n;i++){const x=i/n,pulse=Math.abs(Math.sin(x*Math.PI*30)),env=Math.pow(x,0.5)*0.7;d[i]=(Math.random()*2-1)*pulse*env}
+    const s=oc.createBufferSource(),bp=oc.createBiquadFilter(),g=oc.createGain();bp.type='bandpass';bp.frequency.value=200;bp.Q.value=0.6;g.gain.value=0.9*vol;
+    s.buffer=b;s.connect(bp);bp.connect(g);g.connect(out);s.start(t0)}},
+  scratch:{name:'💿 Record scratch',dur:0.5,synth:(oc,t0,out,vol=1)=>{const o=oc.createOscillator(),g=oc.createGain(),bp=oc.createBiquadFilter();
+    o.type='sawtooth';o.frequency.setValueAtTime(1800,t0);o.frequency.exponentialRampToValueAtTime(80,t0+0.4);
+    bp.type='bandpass';bp.frequency.value=600;bp.Q.value=2;
+    g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(0.5*vol,t0+0.01);g.gain.exponentialRampToValueAtTime(0.001,t0+0.48);
+    o.connect(bp);bp.connect(g);g.connect(out);o.start(t0);o.stop(t0+0.5)}}
+};
+// =================== SFX personalizados (uploads) ===================
+let customSfxBuffers={}; // nome -> AudioBuffer
+let customSfxMeta=[]; try{customSfxMeta=JSON.parse(localStorage.getItem('peclipper_customsfx_meta')||'[]')}catch(e){}
+async function loadCustomSfx(name,arrayBuffer){try{const oc=new OfflineAudioContext(1,1,48000);const buf=await oc.decodeAudioData(arrayBuffer.slice(0));customSfxBuffers[name]=buf;return true}catch(e){toast('Formato de áudio inválido: '+name);return false}}
+async function addCustomSfxFile(file){const ab=await file.arrayBuffer();const name=file.name.replace(/\.(mp3|wav|ogg|m4a)$/i,'').slice(0,40);
+  if(await loadCustomSfx(name,ab)){
+    // Guarda como base64 pra sobreviver reload (só se <500KB pra não encher localStorage)
+    if(file.size<500000){try{const b64=btoa(String.fromCharCode(...new Uint8Array(ab)));customSfxMeta.push({name,b64,size:file.size});localStorage.setItem('peclipper_customsfx_meta',JSON.stringify(customSfxMeta))}catch(e){toast('Sem espaço pra salvar permanente, SFX só nesta sessão')}}
+    else toast('SFX grande (>500KB) — não salvo permanente, só nesta sessão');
+    renderSfxUI();return true}return false}
+// Recarrega customs ao abrir
+(async()=>{for(const m of customSfxMeta){try{const bin=Uint8Array.from(atob(m.b64),c=>c.charCodeAt(0));await loadCustomSfx(m.name,bin.buffer)}catch(e){}}})();
+// =================== Timeline de SFX ===================
+let sfxList=[]; // [{t, type}]
+function addSfx(type){if(!loaded)return toast('Abra um vídeo primeiro');const t=vid.currentTime;sfxList.push({t,type});sfxList.sort((a,b)=>a.t-b.t);renderSfxUI();previewSfx(type);toast(`SFX ${SFX_LIB[type]?.name||type} em ${fmt(t)}`)}
+function removeSfx(i){sfxList.splice(i,1);renderSfxUI()}
+function previewSfx(type){try{ensureAudio();if(!actx)return;const out=spk||actx.destination;
+  if(SFX_LIB[type])SFX_LIB[type].synth(actx,actx.currentTime+0.01,out,0.8);
+  else if(customSfxBuffers[type]){const s=actx.createBufferSource(),g=actx.createGain();s.buffer=customSfxBuffers[type];g.gain.value=0.8;s.connect(g);g.connect(out);s.start()}
+}catch(e){}}
+// Patch renderAudio pra misturar SFX
+const _renderAudioV19=renderAudio;renderAudio=async function(list,total,longIx){
+  const buf=await _renderAudioV19(list,total,longIx);
+  if(!sfxList.length)return buf;
+  // Re-renderiza: copia buf em novo oc e adiciona SFX
+  const SR=buf.sampleRate,oc2=new OfflineAudioContext(buf.numberOfChannels,buf.length,SR);
+  const src=oc2.createBufferSource();src.buffer=buf;src.connect(oc2.destination);src.start(0);
+  // Mapeia cada SFX pelo tempo acumulado do corte
+  const starts=[];let acc=0;list.forEach(it=>{starts.push(acc);acc+=it.e-it.s});
+  sfxList.forEach(sx=>{list.forEach((it,i)=>{if(sx.t>=it.s&&sx.t<it.e){const relT=starts[i]+(sx.t-it.s);
+    if(SFX_LIB[sx.type])SFX_LIB[sx.type].synth(oc2,relT,oc2.destination,0.9);
+    else if(customSfxBuffers[sx.type]){const s=oc2.createBufferSource(),g=oc2.createGain();s.buffer=customSfxBuffers[sx.type];g.gain.value=0.9;s.connect(g);g.connect(oc2.destination);s.start(relT)}
+  }})});
+  return oc2.startRendering();
+};
+// =================== UI ===================
+function renderSfxUI(){const lib=$('sfxLibBox'),tl=$('sfxTimelineBox');if(!lib||!tl)return;
+  // Biblioteca
+  const builtInHtml=Object.entries(SFX_LIB).map(([k,v])=>`<button class="btn xs" data-add="${k}" title="Adicionar e ouvir">${v.name}</button>`).join('');
+  const customHtml=Object.keys(customSfxBuffers).map(n=>`<span style="display:inline-flex;align-items:center;gap:4px;background:#2a2a35;border-radius:6px;padding:2px 6px;margin:2px"><button class="btn xs" data-add="${n}">🎵 ${esc(n)}</button><button class="btn xs" data-delcustom="${esc(n)}" title="Remover">✕</button></span>`).join('');
+  lib.innerHTML=`<div class="hint">Clique pra adicionar no ponto atual do vídeo (toca pra conferir).</div><div style="margin-top:6px">${builtInHtml}</div>${customHtml?`<div class="hint" style="margin-top:8px">Seus SFX:</div><div>${customHtml}</div>`:''}`;
+  lib.querySelectorAll('button[data-add]').forEach(b=>b.onclick=()=>addSfx(b.dataset.add));
+  lib.querySelectorAll('button[data-delcustom]').forEach(b=>b.onclick=()=>{const n=b.dataset.delcustom;delete customSfxBuffers[n];customSfxMeta=customSfxMeta.filter(m=>m.name!==n);try{localStorage.setItem('peclipper_customsfx_meta',JSON.stringify(customSfxMeta))}catch(e){}renderSfxUI()});
+  // Timeline
+  if(!sfxList.length){tl.innerHTML='<div class="hint">Nenhum SFX no corte. Adicione pela biblioteca ou tecle F.</div>';return}
+  tl.innerHTML=sfxList.map((s,i)=>{const nm=SFX_LIB[s.type]?SFX_LIB[s.type].name:'🎵 '+s.type;return `<div class="row" style="gap:6px"><span class="num">${i+1}</span><b style="flex:1">${esc(nm)}</b><span class="hint">${fmt(s.t)}</span><button class="btn xs" data-prev="${i}">▶</button><button class="btn xs" data-del="${i}">✕</button></div>`}).join('');
+  tl.querySelectorAll('button[data-prev]').forEach(b=>b.onclick=()=>{const s=sfxList[+b.dataset.prev];vid.currentTime=s.t;previewSfx(s.type)});
+  tl.querySelectorAll('button[data-del]').forEach(b=>b.onclick=()=>removeSfx(+b.dataset.del));
+}
+// Monta cartão no Turbo TikTok
+(function(){const tc=$('turboCard');if(!tc)return;const sec=document.createElement('div');sec.style.marginTop='12px';
+  sec.innerHTML=`<h4 style="margin-top:6px">🔊 Efeitos sonoros</h4>
+  <div id="sfxLibBox"></div>
+  <div class="row" style="margin-top:8px"><label class="btn sm" style="cursor:pointer">📁 Subir meu SFX<input type="file" id="sfxUpload" accept="audio/*" multiple style="display:none"></label><span class="hint" style="flex:1;margin-left:8px">Até 500 KB: salva permanente. Maior: só nesta sessão.</span></div>
+  <div style="margin-top:10px"><b>No corte atual:</b></div>
+  <div id="sfxTimelineBox" style="margin-top:4px"></div>`;
+  tc.appendChild(sec);
+  $('sfxUpload').onchange=async e=>{for(const f of e.target.files)await addCustomSfxFile(f);e.target.value=''};
+  renderSfxUI();
+})();
+// Snap/applySnap guardam SFX
+const _snap19=snap;snap=function(){const p=_snap19();p.sfx=sfxList.map(s=>({...s}));return p};
+const _applySnap19=applySnap;applySnap=function(p){if(p&&p.sfx)sfxList=p.sfx.map(s=>({...s}));else sfxList=[];renderSfxUI();return _applySnap19(p)};
+// Atalho F = adiciona o último SFX usado (ou boing como padrão)
+let lastSfxType='boing';
+const _addSfxTrack=addSfx;addSfx=function(t){lastSfxType=t;return _addSfxTrack(t)};
+document.addEventListener('keydown',e=>{if(e.target.tagName==='TEXTAREA'||e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
+  if(e.ctrlKey||e.metaKey||e.altKey)return;if(!loaded)return;
+  if(e.key.toLowerCase()==='f'){e.preventDefault();addSfx(lastSfxType)}});
 </script>
 </body>
 </html>
