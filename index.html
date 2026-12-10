@@ -2679,10 +2679,18 @@ const SFX_LIB={
   click:{name:'👆 Click',dur:0.08,synth:(oc,t0,out,vol=1)=>{const n=Math.floor(oc.sampleRate*0.05),b=oc.createBuffer(1,n,oc.sampleRate),d=b.getChannelData(0);
     for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3);const s=oc.createBufferSource(),bp=oc.createBiquadFilter(),g=oc.createGain();
     bp.type='highpass';bp.frequency.value=2000;g.gain.value=0.7*vol;s.buffer=b;s.connect(bp);bp.connect(g);g.connect(out);s.start(t0)}},
-  risada:{name:'😂 Risada',dur:1.0,synth:(oc,t0,out,vol=1)=>{[150,180,220,260].forEach((f,i)=>{for(let k=0;k<4;k++){const t=t0+k*0.18+i*0.02,o=oc.createOscillator(),g=oc.createGain();
-    o.type='sawtooth';o.frequency.setValueAtTime(f*(1+Math.random()*0.1),t);o.frequency.linearRampToValueAtTime(f*1.4,t+0.08);o.frequency.linearRampToValueAtTime(f*0.8,t+0.15);
-    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.12*vol,t+0.02);g.gain.exponentialRampToValueAtTime(0.001,t+0.16);
-    o.connect(g);g.connect(out);o.start(t);o.stop(t+0.18)}})}},
+  risada:{name:'🫣 Risada (ruído, melhor subir sample)',dur:1.2,synth:(oc,t0,out,vol=1)=>{
+    // "Multidão rindo": ruído rosa pulsado + bandpass vocal, sem tentar imitar vozes
+    const dur=1.2,SR=oc.sampleRate,n=Math.floor(SR*dur),b=oc.createBuffer(1,n,SR),d=b.getChannelData(0);
+    // Ruído rosa simples (filtro de 1 pólo em ruído branco)
+    let last=0;for(let i=0;i<n;i++){const w=Math.random()*2-1;last=(last*0.85+w*0.15);d[i]=last*1.4}
+    // Envelope pulsante: 8 batidas de riso em ~1.2s
+    for(let i=0;i<n;i++){const x=i/n,pulse=Math.max(0,Math.sin(x*Math.PI*14))*Math.pow(1-x*0.3,1.5);d[i]*=pulse*0.6}
+    const s=oc.createBufferSource(),bp=oc.createBiquadFilter(),hp=oc.createBiquadFilter(),g=oc.createGain();
+    bp.type='bandpass';bp.frequency.value=1200;bp.Q.value=0.8;
+    hp.type='highpass';hp.frequency.value=300;
+    g.gain.value=0.55*vol;s.buffer=b;s.connect(bp);bp.connect(hp);hp.connect(g);g.connect(out);s.start(t0)
+  }},
   drumroll:{name:'🥁 Drumroll',dur:1.5,synth:(oc,t0,out,vol=1)=>{const dur=1.5,n=Math.floor(oc.sampleRate*dur),b=oc.createBuffer(1,n,oc.sampleRate),d=b.getChannelData(0);
     for(let i=0;i<n;i++){const x=i/n,pulse=Math.abs(Math.sin(x*Math.PI*30)),env=Math.pow(x,0.5)*0.7;d[i]=(Math.random()*2-1)*pulse*env}
     const s=oc.createBufferSource(),bp=oc.createBiquadFilter(),g=oc.createGain();bp.type='bandpass';bp.frequency.value=200;bp.Q.value=0.6;g.gain.value=0.9*vol;
@@ -2996,6 +3004,24 @@ function limparTudoAuto(){
 // Integra ao "Editar automático" quando o checkbox estiver ligado
 const _editAut21=typeof editarAutomatico==='function'?editarAutomatico:null;
 if(_editAut21){editarAutomatico=async function(){const r=await _editAut21();try{if($('autoArrOn')?.checked)autoArranjar()}catch(e){}return r}}
+// v22: galeria de SFX reais grátis (links Pixabay) + risada sintética melhorada
+const FREE_SFX=[
+  {name:'😂 Risada (multidão)',url:'https://pixabay.com/sound-effects/search/laugh/',note:'Busque "crowd laugh" ou "laugh audience"'},
+  {name:'👏 Aplauso',url:'https://pixabay.com/sound-effects/search/applause/',note:'"crowd applause" fica melhor'},
+  {name:'🎺 Air horn real',url:'https://pixabay.com/sound-effects/search/air-horn/',note:'Pegue um curto (<2s)'},
+  {name:'💿 Record scratch',url:'https://pixabay.com/sound-effects/search/scratch/',note:'"dj scratch" ou "vinyl scratch"'},
+  {name:'🎉 "Oooh" multidão',url:'https://pixabay.com/sound-effects/search/crowd-ooh/',note:'Reação espanto'},
+  {name:'🤡 Trombone triste',url:'https://pixabay.com/sound-effects/search/sad-trombone/',note:'"wah wah" clássico'},
+  {name:'💥 Explosão',url:'https://pixabay.com/sound-effects/search/explosion/',note:'Curta e punchy'}
+];
+(function(){const lib=$('sfxLibBox');if(!lib)return;
+  // Adiciona um bloco expandível abaixo da biblioteca atual
+  const extra=document.createElement('details');extra.style.marginTop='8px';
+  extra.innerHTML=`<summary style="cursor:pointer;color:#25f4ee"><b>📥 Baixar SFX reais grátis</b> (abre no Pixabay — sem cadastro)</summary>
+  <div class="hint" style="margin-top:6px">Clique, baixa o .mp3, depois sobe pelo botão "📁 Subir meu SFX" acima. Pixabay é 100% grátis e sem precisar dar crédito.</div>
+  <div style="margin-top:6px">${FREE_SFX.map(s=>`<div class="row" style="padding:4px 0"><a href="${s.url}" target="_blank" rel="noopener" class="btn xs" style="text-decoration:none">${s.name}</a><span class="hint" style="flex:1;margin-left:8px">${esc(s.note)}</span></div>`).join('')}</div>`;
+  lib.parentElement.appendChild(extra);
+})();
 </script>
 </body>
 </html>
