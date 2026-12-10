@@ -384,6 +384,7 @@ summary{padding:14px}
         </div>
         <div class="hint" id="musName">Nenhuma música. Use faixas sem direitos autorais (ex.: biblioteca de áudio do YouTube/TikTok).</div>
         <label>Volume da música <input type="range" id="musVol" min="0" max="1" step="0.02" value="0.18"></label>
+        <label class="inl"><input type="checkbox" id="duckOn" checked> Abaixar música quando tem fala (ducking)</label>
         <label>Começar a música em (s) <input type="range" id="musOff" min="0" max="120" step="1" value="0"></label>
         <label>Volume do vídeo <input type="range" id="vol" min="0" max="2" step="0.05" value="1"></label>
         <label class="inl"><input type="checkbox" id="sfxOn" checked> Efeitos sonoros (whoosh na chamada e nos zooms)</label>
@@ -1577,7 +1578,13 @@ async function renderAudio(list,total,longIx){
     if(beep){tG.gain.setTargetAtTime(0.28,A,0.008);tG.gain.setTargetAtTime(0,Z,0.008)}}));
   if(hasMusic()){try{const mbuf=await new OfflineAudioContext(2,1,SR).decodeAudioData(await (await fetch(mus.src)).arrayBuffer());
     const ms=oc.createBufferSource(),mg=oc.createGain(),mv=num('musVol');ms.buffer=mbuf;ms.loop=true;
-    mg.gain.setValueAtTime(mv,0);mg.gain.setValueAtTime(mv,Math.max(0,total-1.2));mg.gain.linearRampToValueAtTime(0,total);
+    const duck=$('duckOn')&&$('duckOn').checked&&env;
+    if(duck){mg.gain.setValueAtTime(mv,0);const step=0.15;
+      for(let T=0;T<total;T+=step){let src=-1;for(let i=0;i<list.length;i++){if(T>=starts[i]&&T<starts[i]+(list[i].e-list[i].s)){src=list[i].s+(T-starts[i]);break}}
+        let e=0;if(src>=0){e=env[Math.floor(src/ENV_DT)]||0}
+        const g=mv*(0.22+0.78*(1-Math.min(1,e/0.28)));mg.gain.linearRampToValueAtTime(Math.max(0,g),T+step)}
+      mg.gain.linearRampToValueAtTime(0,total);
+    }else{mg.gain.setValueAtTime(mv,0);mg.gain.setValueAtTime(mv,Math.max(0,total-1.2));mg.gain.linearRampToValueAtTime(0,total)}
     ms.connect(mg);mg.connect(finalOut);ms.start(0,num('musOff')%mbuf.duration)}catch(e){console.warn(e)}}
   if($('sfxOn').checked){const SFX_P={classic:{d:0.5,c:0.7,f1:250,f2:3500,q:1.2,dt:0.45},pop:{d:0.22,c:1.2,f1:800,f2:2400,q:3.5,dt:0.18},swish:{d:0.8,c:0.5,f1:150,f2:6000,q:0.8,dt:0.7},dark:{d:0.6,c:0.9,f1:80,f2:900,q:1.5,dt:0.5}};
     const sP=SFX_P[($('sfxType')&&$('sfxType').value)||'classic']||SFX_P.classic;
@@ -3122,6 +3129,49 @@ const _runExportCfg=runExport;runExport=async function(){const r=await _runExpor
   <div class="hint">Editar em lote roda tirar silêncios + arranjo automático em cada corte da fila. "Config da última live" traz estilo, hashtags e criador do último export.</div>`;
   tc.appendChild(sec);
   $('liveFullBtn').onclick=analisarLiveInteira;$('batchBtn').onclick=processarFilaLote;$('lastCfgBtn').onclick=usarUltimaConfig;
+})();
+// v25: capa inteligente, métricas ao publicar, resultados por categoria
+// ---- Capa inteligente: pega o pico de reação dentro do corte ----
+async function capaInteligente(){if(!loaded||!segs.length)return toast('Monte o corte primeiro');
+  try{await analyze()}catch(e){}const sg=segs[sel];let best=-1,bt=sg.s;
+  if(env){const sm=smooth(env,3);for(let t=sg.s+0.3;t<sg.e-0.2;t+=0.1){const e=sm[Math.floor(t/ENV_DT)]||0;if(e>best){best=e;bt=t}}}
+  if(typeof setCoverTime==='function')setCoverTime(bt);vid.currentTime=bt;draw();
+  toast(`📷 Capa inteligente em ${fmt(bt)} (pico de reação). Salve com "Marcar capa".`);}
+// ---- Registrar performance ao marcar como publicado ----
+function logPublicado(q,idx){if(!q)return;
+  const v=prompt('📊 Quantas VIEWS esse corte teve? (deixe vazio pra anotar depois)');
+  if(v===null){return}
+  const likes=prompt('Curtidas? (opcional)');
+  let cat=null,clube=null;try{if(q.segs&&q.segs.length){const sc=viralScore100(q.segs[0].s,q.segs[0].e);cat=sc.categoria;clube=sc.clube}}catch(e){}
+  results.push({id:Date.now()+idx,date:Date.now(),title:q.title||'',creator:$('credits').value.trim(),
+    dur:(q.segs||[]).reduce((a,x)=>a+x.e-x.s,0),teaser:!!q.teaser,caption:$('capStyle').value,
+    views:v?parseInt(v.replace(/\D/g,''))||null:null,likes:likes?parseInt(likes.replace(/\D/g,''))||null:null,categoria:cat,clube:clube});
+  q._logged=true;if(typeof storeResults==='function')storeResults();if(typeof renderResults==='function')renderResults();
+  toast('📊 Registrado nos resultados do canal');}
+const _rq25=renderQueue;renderQueue=function(){_rq25();
+  document.querySelectorAll('#queueList .statusSel').forEach((sel,i)=>{if(sel.dataset.pub25)return;sel.dataset.pub25='1';
+    sel.addEventListener('change',()=>{if(sel.value==='publicado'){const q=queue[i];if(q&&!q._logged)logPublicado(q,i)}})});
+};
+// ---- Resultados por categoria/clube ----
+const _rrs=typeof renderResultSummary==='function'?renderResultSummary:null;
+if(_rrs){renderResultSummary=function(){_rrs();
+  const el=$('resSummary');if(!el)return;const withCat=results.filter(r=>r.views!=null&&r.categoria);
+  if(withCat.length<2)return;
+  const grp={};withCat.forEach(r=>{const k=r.categoria;(grp[k]=grp[k]||[]).push(r.views)});
+  const rows=Object.entries(grp).map(([k,v])=>`${k}: ${numFmt(Math.round(v.reduce((a,b)=>a+b,0)/v.length))}${v.length>1?' ('+v.length+')':''}`).sort();
+  const grpC={};withCat.filter(r=>r.clube).forEach(r=>{(grpC[r.clube]=grpC[r.clube]||[]).push(r.views)});
+  const rowsC=Object.entries(grpC).map(([k,v])=>`${k}: ${numFmt(Math.round(v.reduce((a,b)=>a+b,0)/v.length))}`);
+  const add=document.createElement('div');add.className='card';add.style.marginTop='6px';
+  add.innerHTML=`<div><b>Por categoria:</b> ${rows.join(' · ')}</div>${rowsC.length?`<div><b>Por clube:</b> ${rowsC.join(' · ')}</div>`:''}`;
+  el.appendChild(add);
+}}
+// ---- UI (capa inteligente) ----
+(function(){const tc=$('turboCard');if(!tc)return;const sec=document.createElement('div');sec.style.marginTop='12px';
+  sec.innerHTML=`<h4 style="margin-top:6px">📷 Capa inteligente</h4>
+  <div class="hint">Acha o quadro de reação mais forte do corte (pico de áudio) e marca como capa.</div>
+  <button class="btn sm" id="capaIntBtn" style="margin-top:6px">📷 Capa automática (pico de reação)</button>`;
+  tc.appendChild(sec);
+  $('capaIntBtn').onclick=capaInteligente;
 })();
 </script>
 </body>
