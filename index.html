@@ -3173,6 +3173,36 @@ if(_rrs){renderResultSummary=function(){_rrs();
   tc.appendChild(sec);
   $('capaIntBtn').onclick=capaInteligente;
 })();
+// v26: modo cliente leve — etiqueta de cliente nos projetos + filtro
+let projClientFilter='';
+// Reimplementa saveNamedProject incluindo cliente
+const _saveNP=saveNamedProject;
+saveNamedProject=function(name){try{const d=projData();d.name=name;d.cliente=($('projClient')?.value||'').trim();localStorage.setItem(PROJ_PREFIX+name,JSON.stringify(d));return true}catch(e){toast('Sem espaço pra salvar.');return false}};
+const _listNP=listNamedProjects;
+listNamedProjects=function(){const out=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(PROJ_PREFIX))try{const d=JSON.parse(localStorage.getItem(k));out.push({key:k,name:k.slice(PROJ_PREFIX.length),savedAt:d.saved||0,file:d.file||'?',queueLen:(d.queue||[]).length,cliente:d.cliente||''})}catch(e){}}return out.sort((a,b)=>b.savedAt-a.savedAt)};
+const _renderPL=renderProjectsList;
+renderProjectsList=function(){const list=listNamedProjects(),box=$('projListBox');if(!box)return;
+  // Monta filtro de clientes
+  const clientes=[...new Set(list.map(p=>p.cliente).filter(Boolean))].sort();
+  const fil=$('projClientFilter');
+  if(fil){const cur=projClientFilter;fil.innerHTML='<option value="">Todos os clientes</option>'+clientes.map(c=>`<option value="${esc(c)}"${c===cur?' selected':''}>${esc(c)}</option>`).join('')}
+  const filtered=projClientFilter?list.filter(p=>p.cliente===projClientFilter):list;
+  if(!filtered.length){box.innerHTML='<div class="hint">Nenhum projeto'+(projClientFilter?' desse cliente':'')+'. Use "💾 Salvar" pra começar.</div>';return}
+  box.innerHTML=filtered.map(p=>`<div class="item" style="padding:8px"><div class="r"><b style="flex:1">${esc(p.name)}</b>${p.cliente?`<span class="hint" style="background:#2a2a35;border-radius:6px;padding:1px 6px">👤 ${esc(p.cliente)}</span>`:''}<span class="hint">${p.queueLen} corte(s)</span><button class="btn xs" data-a="load" data-n="${esc(p.name)}">Abrir</button><button class="btn xs" data-a="del" data-n="${esc(p.name)}">✕</button></div><div class="hint">📁 ${esc(p.file)} · ${new Date(p.savedAt).toLocaleString('pt-BR').slice(0,16)}</div></div>`).join('');
+  box.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const n=b.dataset.n;
+    if(b.dataset.a==='load'){if(loadNamedProject(n))toast(`Projeto "${n}" aberto`)}
+    else if(b.dataset.a==='del'){if(confirm(`Apagar o projeto "${n}"?`)){deleteNamedProject(n);renderProjectsList()}}};
+};
+// Injeta campo de cliente + filtro na UI de projetos
+(function(){const saveBtn=$('projSaveBtn');if(!saveBtn)return;const row=saveBtn.closest('.row');if(!row)return;
+  const cli=document.createElement('input');cli.type='text';cli.id='projClient';cli.placeholder='Cliente (opcional)';cli.style.cssText='flex:1;margin-right:6px';
+  row.insertBefore(cli,row.firstChild);
+  const filRow=document.createElement('div');filRow.className='row';filRow.style.margin='6px 0';
+  filRow.innerHTML='<label style="flex:1">Filtrar <select id="projClientFilter"></select></label>';
+  const box=$('projListBox');if(box)box.parentElement.insertBefore(filRow,box);
+  $('projClientFilter').onchange=e=>{projClientFilter=e.target.value;renderProjectsList()};
+  renderProjectsList();
+})();
 </script>
 </body>
 </html>
