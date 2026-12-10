@@ -398,7 +398,7 @@ summary{padding:14px}
         <label>Texto <input type="text" id="wm" value="@pe.clipper"></label>
         <div class="g2">
           <label>Opacidade <input type="range" id="wmOp" min="0" max="1" step="0.05" value="0.7"></label>
-          <label>Posição <select id="wmPos"><option value="tl">Topo esquerda</option><option value="tr">Topo direita</option><option value="bl">Base esquerda</option><option value="br" selected>Base direita</option><option value="c">Centro</option></select></label>
+          <label>Posição <select id="wmPos"><option value="tl">Topo esquerda</option><option value="tr">Topo direita</option><option value="bl">Base esquerda</option><option value="br" selected>Base direita</option><option value="c">Centro</option><option value="free">Livre (X/Y)</option></select></label>
         </div>
         <div class="row">
           <button class="btn sm" id="logoBtn">Escolher logo</button>
@@ -2762,6 +2762,173 @@ const _addSfxTrack=addSfx;addSfx=function(t){lastSfxType=t;return _addSfxTrack(t
 document.addEventListener('keydown',e=>{if(e.target.tagName==='TEXTAREA'||e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
   if(e.ctrlKey||e.metaKey||e.altKey)return;if(!loaded)return;
   if(e.key.toLowerCase()==='f'){e.preventDefault();addSfx(lastSfxType)}});
+// v20: animações de entrada do título, posição livre da wm, 2º vídeo no split, mais modelos
+// =================== Animações de entrada do título ===================
+const TITLE_ANIMS={
+  none:'Sem animação',
+  stamp:'💥 Carimbo',
+  slideL:'➡ Deslizar esquerda',
+  slideR:'⬅ Deslizar direita',
+  slideT:'⬇ Cair do topo',
+  pop:'🫧 Pop (escala)',
+  shake:'📳 Tremida',
+  flip:'🔄 Flip vertical',
+  typewriter:'⌨ Máquina de escrever',
+  zoomIn:'🔍 Zoom in',
+  bounce:'🎾 Bouncing'
+};
+const TITLE_ANIM_DUR=0.65;
+function titleAnimTransform(p){const type=$('titleAnim')?.value||'none';if(type==='none'||p>=1)return{sx:1,sy:1,tx:0,ty:0,rot:0,alpha:1,clip:0};
+  const ease=t=>1-Math.pow(1-t,3),eo=ease(Math.max(0,Math.min(1,p)));
+  switch(type){
+    case 'stamp':{const s=3.0-2.0*eo,rot=(1-eo)*(Math.PI/36);return{sx:s,sy:s,tx:0,ty:0,rot,alpha:Math.min(1,p*3),clip:0}}
+    case 'slideL':return{sx:1,sy:1,tx:-W*0.9*(1-eo),ty:0,rot:0,alpha:Math.min(1,p*2),clip:0}
+    case 'slideR':return{sx:1,sy:1,tx:W*0.9*(1-eo),ty:0,rot:0,alpha:Math.min(1,p*2),clip:0}
+    case 'slideT':return{sx:1,sy:1,tx:0,ty:-H*0.35*(1-eo),rot:0,alpha:Math.min(1,p*2),clip:0}
+    case 'pop':{const over=p<0.5?p*2:1-(p-0.5)*0.3,s=over;return{sx:s,sy:s,tx:0,ty:0,rot:0,alpha:Math.min(1,p*3),clip:0}}
+    case 'shake':{const amp=(1-p)*20,sh=Math.sin(p*60)*amp;return{sx:1,sy:1,tx:sh,ty:sh*0.4,rot:0,alpha:1,clip:0}}
+    case 'flip':return{sx:1,sy:Math.max(0.02,eo),tx:0,ty:0,rot:0,alpha:1,clip:0}
+    case 'typewriter':return{sx:1,sy:1,tx:0,ty:0,rot:0,alpha:1,clip:Math.min(1,p*1.1)}
+    case 'zoomIn':return{sx:0.2+0.8*eo,sy:0.2+0.8*eo,tx:0,ty:0,rot:0,alpha:Math.min(1,p*2),clip:0}
+    case 'bounce':{const b=p<0.6?(1.3*eo):1+Math.sin((p-0.6)*12)*0.15*(1-(p-0.6)*2.5);return{sx:1,sy:b,tx:0,ty:0,rot:0,alpha:1,clip:0}}
+  }
+  return{sx:1,sy:1,tx:0,ty:0,rot:0,alpha:1,clip:0};
+}
+function titleAnimProgress(){if(!loaded||!segs.length)return 1;const t=offExp?vT:vid.currentTime;const sg=segs.find(s=>t>=s.s-0.02&&t<s.e);if(!sg)return 1;const el=t-sg.s;return Math.max(0,Math.min(1,el/TITLE_ANIM_DUR))}
+// =================== Posição livre da marca d'água ===================
+// Já existe wmPos com 'free' adicionado. Os sliders X/Y aparecem quando 'free'.
+// =================== 2º vídeo na tela dividida ===================
+const vid2=document.createElement('video');vid2.muted=true;vid2.playsInline=true;vid2.crossOrigin='anonymous';
+let vid2Loaded=false;
+function loadVid2(f){if(vid2.src)URL.revokeObjectURL(vid2.src);vid2.src=URL.createObjectURL(f);vid2.load();vid2.addEventListener('loadedmetadata',()=>{vid2Loaded=true;toast(`2º vídeo carregado (${fmt(vid2.duration)})`);const info=$('vid2Info');if(info)info.textContent=`✅ ${f.name} · ${fmt(vid2.duration)}`;syncVid2()},{once:true})}
+function removeVid2(){if(vid2.src)URL.revokeObjectURL(vid2.src);vid2.removeAttribute('src');vid2.load();vid2Loaded=false;const info=$('vid2Info');if(info)info.textContent='Nenhum segundo vídeo carregado.'}
+function syncVid2(){if(!vid2Loaded||!vid)return;const off=parseFloat($('vid2Off')?.value||'0');const want=Math.max(0,Math.min(vid2.duration-0.05,vid.currentTime+off));if(Math.abs(vid2.currentTime-want)>0.08)vid2.currentTime=want;if(vid.paused){if(!vid2.paused)vid2.pause()}else{if(vid2.paused)vid2.play().catch(()=>{})}}
+if(vid){vid.addEventListener('play',syncVid2);vid.addEventListener('pause',syncVid2);vid.addEventListener('seeked',syncVid2);setInterval(syncVid2,200)}
+// Hook em splitGeom via patch do draw: redesenhar o painel bottom usando vid2 se carregado e opção ligada
+const _splitGeom=splitGeom;
+const _draw20=draw;draw=function(){
+  // Primeiro desenha normal (o editor já desenha os dois painéis usando vid)
+  _draw20();
+  // Redesenha o painel bottom usando vid2, se carregado e no modo split
+  if(vid2Loaded&&st.mode==='split'&&loaded&&vid2.videoWidth&&$('vid2On')?.checked){
+    try{
+      const k=Math.min(W,H)/1080,f=zoomFactor(offExp?vT:vid.currentTime);
+      const which=$('vid2Panel')?.value||'bot';
+      const g=_splitGeom(which,f);
+      // Mascara pra limpar a área e redesenha
+      ctx.save();ctx.beginPath();ctx.rect(g.px,g.py,g.pw,g.ph);ctx.clip();
+      ctx.fillStyle='#000';ctx.fillRect(g.px,g.py,g.pw,g.ph);
+      // Usa dimensões do vid2 pra calcular source rect
+      const vw2=vid2.videoWidth,vh2=vid2.videoHeight;
+      const z2=((which==='top'?num('topZ'):num('botZ'))||1)*f;
+      const outAr=g.pw/g.ph,inAr=vw2/vh2;
+      let sw,sh;if(outAr>inAr){sw=vw2/z2;sh=sw/outAr}else{sh=vh2/z2;sw=sh*outAr}
+      const sx=(vw2-sw)/2,sy=(vh2-sh)/2;
+      ctx.drawImage(vid2,sx,sy,sw,sh,g.px,g.py,g.pw,g.ph);
+      ctx.restore();
+    }catch(e){/* vid2 ainda não renderizável */}
+  }
+};
+// Também precisamos ter certeza que o vid2 está no frame certo no export
+// O export chama draw() sequencialmente, e nosso wrapper redesenha o bottom.
+// Mas precisamos avançar vid2 por seek. Hook em seekExact do export não é prático.
+// Solução: durante export, o próprio setInterval syncVid2 e o hook de seek do vid principal cuidam.
+// Mas o export faz seek rápido — pode ficar frame atrasado. Aceitável como v1.
+// =================== UI: novos controles ===================
+(function(){const tc=$('turboCard');if(!tc)return;const sec=document.createElement('div');sec.style.marginTop='12px';
+  const animOpts=Object.entries(TITLE_ANIMS).map(([v,n])=>`<option value="${v}"${v==='stamp'?' selected':''}>${n}</option>`).join('');
+  sec.innerHTML=`<h4 style="margin-top:6px">✨ Entrada do título</h4>
+  <div class="row"><label style="flex:1">Animação <select id="titleAnim">${animOpts}</select></label></div>
+
+  <h4 style="margin-top:12px">💧 Marca d'água livre</h4>
+  <div class="hint">Com Posição = "Livre", use X/Y pra posicionar livre na tela (0 = esquerda/topo, 1 = direita/base).</div>
+  <div class="row"><label style="flex:1">X <input type="range" id="wmX" min="0" max="1" step="0.01" value="0.08"></label><label style="flex:1">Y <input type="range" id="wmY" min="0" max="1" step="0.01" value="0.92"></label></div>
+
+  <h4 style="margin-top:12px">🎬 2º vídeo na tela dividida</h4>
+  <div class="hint">Use pra reagir a algo: streamer num painel, gameplay/jogo no outro. O editor sincroniza o play dos dois.</div>
+  <div class="row" style="gap:6px"><label class="btn sm" style="cursor:pointer">📂 Subir 2º vídeo<input type="file" id="vid2Up" accept="video/*" style="display:none"></label><button class="btn sm" id="vid2Clear">Remover</button></div>
+  <div id="vid2Info" class="hint" style="margin-top:4px">Nenhum segundo vídeo carregado.</div>
+  <div class="row" style="margin-top:6px"><label class="inl"><input type="checkbox" id="vid2On" checked> Usar no split</label>
+    <label>Painel <select id="vid2Panel"><option value="bot" selected>Embaixo</option><option value="top">Em cima</option></select></label>
+    <label>Offset (s) <input type="number" id="vid2Off" value="0" step="0.1" style="width:70px"></label></div>`;
+  tc.appendChild(sec);
+  // Listeners
+  STYLE_IDS.push('titleAnim','wmX','wmY','vid2On','vid2Panel','vid2Off');
+  ['titleAnim','wmX','wmY'].forEach(id=>{const e=$(id);DEFAULTS[id]=e.value;e.addEventListener(e.type==='range'?'input':'change',()=>{try{draw()}catch(x){}})});
+  ['vid2On','vid2Panel','vid2Off'].forEach(id=>{const e=$(id);DEFAULTS[id]=e.type==='checkbox'?e.checked:e.value;e.addEventListener(e.type==='checkbox'?'change':'input',()=>{try{syncVid2();draw()}catch(x){}})});
+  $('vid2Up').onchange=e=>{const f=e.target.files[0];if(f)loadVid2(f);e.target.value=''};
+  $('vid2Clear').onclick=removeVid2;
+})();
+// =================== Intercepta drawTitle pra aplicar animação ===================
+// Como não há função "drawTitle" separada, aplicamos um wrapper em ctx.fillText/strokeText durante o draw do título.
+// Mais simples: antes de _draw20 ser chamado, aplicamos uma transform CSS... não dá pra canvas.
+// Solução: refazemos o título por cima usando o próprio draw do canvas. Capturamos o título que o draw desenhou
+// e redesenhamos com transform. Isso é complexo. Alternativa prática: aplicar transform ao canvas inteiro é inviável.
+// Vou fazer diferente: patch do loop do draw pra aplicar a transformação APENAS na hora do título.
+// Já que o código do título está dentro do draw original (sem função separada), vou reimplementar o título com animação.
+// Pra evitar duplicar código, uso uma abordagem: escondo o título original (pondo titleColor temporariamente transparente)
+// e desenho o título animado por cima.
+// Mas isso teria efeito colateral. Melhor jeito: aplicar transform em cima do canvas antes do draw do título.
+// Infelizmente o título é desenhado no meio do draw. Vou pegar o texto do campo e redesenhar após o draw original,
+// cobrindo o título original com um retângulo preto NÃO é bom.
+// Solução escolhida: antes do _draw20, trocamos temporariamente o título por vazio, depois desenhamos nosso título animado.
+const _draw20b=draw;draw=function(){
+  const anim=$('titleAnim');if(!anim||anim.value==='none')return _draw20b();
+  const titleEl=$('title');const orig=titleEl?titleEl.value:'';const p=titleAnimProgress();
+  if(p>=1||!orig.trim())return _draw20b();
+  // Esconde temporariamente e redesenha
+  titleEl.value='';_draw20b();titleEl.value=orig;
+  // Desenha título animado
+  try{drawTitleAnimated(orig,p)}catch(e){console.warn('title anim',e)}
+};
+function drawTitleAnimated(title,p){
+  const k=Math.min(W,H)/1080,fs=num('titleSize')*k,font=st.font||'Poppins',upper=true;
+  const txt=upper?title.toUpperCase():title;
+  const words=txt.split(/\s+/),lines=[];let line='';
+  ctx.font=`800 ${fs}px ${font}`;const maxW=W*0.86;
+  words.forEach(w=>{const tst=line?line+' '+w:w;if(ctx.measureText(tst).width>maxW&&line){lines.push(line);line=w}else line=tst});if(line)lines.push(line);
+  const lh=fs*1.12,bh=lines.length*lh+fs*0.4,ty=num('titleY')*H,top=ty-bh/2;
+  const tr=titleAnimTransform(p);
+  ctx.save();
+  if(tr.alpha<1)ctx.globalAlpha=tr.alpha;
+  ctx.translate(W/2+tr.tx,ty+tr.ty);
+  if(tr.rot)ctx.rotate(tr.rot);
+  if(tr.sx!==1||tr.sy!==1)ctx.scale(tr.sx,tr.sy);
+  // Clip typewriter
+  if(tr.clip>0&&tr.clip<1){const measuredW=Math.max(...lines.map(l=>ctx.measureText(l).width));ctx.beginPath();ctx.rect(-measuredW/2,-bh/2-10,measuredW*tr.clip,bh+20);ctx.clip()}
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  // Fundo colorido se ligado
+  if($('titleBgOn').checked){const bg=$('titleBg').value;ctx.fillStyle=bg;
+    lines.forEach((l,i)=>{const w=ctx.measureText(l).width+fs*0.5,y=-bh/2+lh*(i+0.5);rr(-w/2,y-lh*0.5,w,lh*0.95,fs*0.18);ctx.fill()})}
+  else{ctx.lineWidth=fs*.16;ctx.strokeStyle='#000';ctx.lineJoin='round';lines.forEach((l,i)=>ctx.strokeText(l,0,-bh/2+lh*(i+0.5)))}
+  ctx.fillStyle=$('titleColor').value;lines.forEach((l,i)=>ctx.fillText(l,0,-bh/2+lh*(i+0.5)));
+  ctx.restore();
+}
+// =================== Intercepta o desenho da wm pra usar X/Y livres ===================
+// Hack: antes do _draw20b rodar, se wmPos='free' trocamos pra 'tl' e passamos X/Y custom via re-render após.
+// Mais seguro: redesenhar wm por cima após o draw, cobrindo a original só quando 'free' foi escolhido.
+// Como o draw original desenha wm em uma posição fixa pra 'free' (o código não trata), vamos cobrir.
+// Simplificação: quando pos='free', wmPos interno vira 'tl' temporariamente e nós desenhamos a wm em cima com X/Y.
+// Problema: isso faz duas wm's. Em vez disso, limpamos a área da tl original e redesenhamos.
+// Uma abordagem mais limpa: detectar que pos='free' e sobrepor a nossa wm por cima da original (que estará no 'tl').
+// Para não ter duas, trocamos o select pra uma posição "off" conceitual: usamos 'c' e sobrepomos. Mas 'c' tem estilos.
+// Melhor: adicionamos um checkbox invisível que o draw lê. Fazemos: enquanto pos='free', temporariamente escondemos wm (wm='') antes de _draw20b e redesenhamos depois.
+const _draw20c=draw;draw=function(){
+  const posEl=$('wmPos');if(!posEl||posEl.value!=='free')return _draw20c();
+  const wmEl=$('wm'),origWm=wmEl?wmEl.value:'';const logoSave=logoImg;
+  // Esconde wm original e redesenha por cima com X/Y
+  if(wmEl)wmEl.value='';logoImg=null;_draw20c();if(wmEl)wmEl.value=origWm;logoImg=logoSave;
+  try{drawWmFree(origWm)}catch(e){console.warn('wm free',e)}
+};
+function drawWmFree(wm){if(!wm&&!logoImg)return;const k=Math.min(W,H)/1080;
+  const x=num('wmX')*W,y=num('wmY')*H,ls=logoImg?num('logoSize')*k:0,fs=34*k;
+  ctx.save();ctx.globalAlpha=num('wmOp');ctx.font=`600 ${fs}px Poppins`;ctx.textBaseline='middle';
+  const tw=wm?ctx.measureText(wm).width:0,gap=wm&&logoImg?14*k:0,totalW=ls+gap+tw,hh=Math.max(ls,fs);
+  const bx=x-totalW/2,by=y-hh/2;
+  if(logoImg){ctx.save();ctx.beginPath();ctx.arc(bx+ls/2,by+hh/2,ls/2,0,Math.PI*2);ctx.clip();ctx.drawImage(logoImg,bx,by+(hh-ls)/2,ls,ls);ctx.restore()}
+  if(wm){ctx.textAlign='left';ctx.lineWidth=fs*.15;ctx.strokeStyle='rgba(0,0,0,.6)';ctx.strokeText(wm,bx+ls+gap,by+hh/2);ctx.fillStyle='#fff';ctx.fillText(wm,bx+ls+gap,by+hh/2)}
+  ctx.restore();
+}
 </script>
 </body>
 </html>
