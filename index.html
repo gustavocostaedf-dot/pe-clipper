@@ -396,7 +396,7 @@ summary{padding:14px}
     <details>
       <summary>Marca d'água e logo</summary>
       <div class="sec">
-        <label>Texto <input type="text" id="wm" value="@pe.clipper"></label>
+        <label>Texto <input type="text" id="wm" value="" placeholder="@seucanal"></label>
         <div class="g2">
           <label>Opacidade <input type="range" id="wmOp" min="0" max="1" step="0.05" value="0.7"></label>
           <label>Posição <select id="wmPos"><option value="tl">Topo esquerda</option><option value="tr">Topo direita</option><option value="bl">Base esquerda</option><option value="br" selected>Base direita</option><option value="c">Centro</option><option value="free">Livre (X/Y)</option></select></label>
@@ -523,6 +523,22 @@ let downloads=null,sample=null;
 if(window.claude&&claude.use){
   claude.use('downloads').then(d=>downloads=d).catch(()=>{});
   claude.use('sample').then(s=>sample=s).catch(()=>{});
+}else if(location.protocol.startsWith('http')){
+  // v30: fora do Claude, as sugestões passam pelo servidor do editor (/api/ia)
+  const b64=b=>new Promise((ok,er)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=er;r.readAsDataURL(b)});
+  const erro=(code,m)=>{const e=new Error(m||code);e.code=code;return e};
+  sample={limits:()=>({images:{maxCount:6}}),
+    async json(prompt,o={}){
+      const imagens=[];for(const im of (o.images||[]).slice(0,6)){const blob=im instanceof Blob?im:(im&&im.blob)||null;if(blob)imagens.push({media_type:blob.type||'image/jpeg',data:await b64(blob)})}
+      let r;try{r=await fetch('/api/ia',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt,imagens}),signal:o.signal})}
+      catch(e){if(o.signal&&o.signal.aborted)throw erro('cancelled');throw erro('network','Sem conexão com o servidor')}
+      let d={};try{d=await r.json()}catch(e){}
+      if(r.status===401){if(d.erro==='sem_acesso'){location.href='/entrar.html'}throw erro('not_granted')}
+      if(r.status===429)throw erro('rate_limited',d.erro==='limite_mes'?'Você usou todas as sugestões deste mês.':'');
+      if(!r.ok)throw erro(d.erro||'ia_indisponivel');
+      const t=String(d.texto||''),i=t.indexOf('{'),j=t.lastIndexOf('}');
+      try{return JSON.parse(t.slice(i,j+1))}catch(e){throw erro('invalid_json')}
+    }};
 }
 const fmt=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=t%60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
 const num=id=>parseFloat($(id).value);
@@ -1074,7 +1090,7 @@ $('thumbBtn').onclick=()=>cv.toBlob(b=>saveFile(`${fileName}_capa.png`,b),'image
 
 const STYLE_IDS=['credits','tagsFixed','sfxOn','sfxVol','teaserOn','teaserDur','teaserTxt','teaserLabelOn','zoom','panX','panY','splitR','topZ','botZ','progOn','capHi','capStyle','titleSize','titleY','titleColor','titleBg','titleBgOn','capSize','capY','capColor','capStroke','capUpper','wm','wmOp','wmPos','logoSize','zoomAmt','zoomDur','musVol'];
 const BUILTIN={
-  'Padrão pe.clipper':{},
+  'Padrão':{},
   'Podcast (rosa)':{mode:'blur',font:'Poppins',titleBg:'#fe2c55',titleColor:'#ffffff',capColor:'#ffffff',capStroke:'#000000',capY:'0.7'},
   'Live com câmera (tela dividida)':{mode:'split',font:'Poppins',titleBg:'#fe2c55',titleColor:'#ffffff',titleY:'0.4',titleSize:'64',capColor:'#ffffff',capHi:'#25f4ee',capY:'0.62',capStyle:'karaoke',progOn:true},
   'Gameplay (ciano)':{mode:'blur',font:'Anton',titleBg:'#111111',titleColor:'#25f4ee',capColor:'#25f4ee',capStroke:'#000000',capY:'0.8',zoomAmt:'0.35'},
@@ -1119,7 +1135,7 @@ $('aiBtn').onclick=async()=>{
     try{await analyze();cands=hotWindows(L,6)}catch(e){
       const n=6;cands=[...Array(n)].map((_,i)=>{const s=(vid.duration-L)*(i+.5)/n;return{s:Math.max(0,s),e:Math.min(vid.duration,s+L),score:0}})}
     renderHot(cands);
-    if(!sample){stat.textContent='Acima estão os trechos com mais energia no áudio. Para títulos, legenda do post e hashtags, abra o editor pelo Claude (as sugestões usam sua conta Claude).';return}
+    if(!sample){stat.textContent='Acima estão os trechos com mais energia no áudio. Para títulos, legenda do post e hashtags, entre no editor pelo endereço com o seu código de acesso.';return}
     stat.innerHTML='<span class="spin"></span>Capturando quadros dos melhores momentos…';
     let maxImg=0;try{const lim=await sample.limits();maxImg=lim.images?Math.min(lim.images.maxCount,6):0}catch(e){}
     const imgs=[];const keep=vid.currentTime;
@@ -1127,7 +1143,7 @@ $('aiBtn').onclick=async()=>{
     await seekTo(keep);
     const tr=$('aiTr').value.trim().slice(0,120000);
     const prompt=`Você é especialista em cortes virais para TikTok, Reels e Shorts no Brasil.
-Canal do clipador: ${$('wm').value||'@pe.clipper'}
+Canal do clipador: ${$('wm').value.trim()||'um canal de cortes'}
 Contexto do vídeo: ${$('aiCtx').value.trim()||'(não informado)'}
 Público / nicho: ${$('aiNiche').value.trim()||'(não informado)'}
 Duração total do vídeo: ${vid.duration.toFixed(0)} s. Duração ideal do corte: cerca de ${L} s.
@@ -1156,7 +1172,7 @@ Responda só com JSON neste formato:
     renderAI(r);stat.textContent='Pronto! Escolha um corte para aplicar no editor.';
   }catch(e){
     const c=e&&e.code;
-    stat.textContent=c==='cancelled'?'Cancelado.':c==='not_granted'||c==='sampling_disabled'?'As sugestões do Claude não foram permitidas. Os trechos com mais energia continuam acima.':c==='rate_limited'?'Muitos pedidos seguidos. Tente de novo em alguns minutos.':c==='invalid_json'?'A resposta veio num formato inesperado. Clique de novo para tentar.':'Não consegui gerar as sugestões agora ('+(c||e.message||'erro')+'). Tente de novo.';
+    stat.textContent=c==='cancelled'?'Cancelado.':c==='not_granted'||c==='sampling_disabled'?'As sugestões de IA não estão liberadas para este acesso. Os trechos com mais energia continuam acima.':c==='rate_limited'?((e&&e.message&&e.message!=='rate_limited')?e.message:'Muitos pedidos seguidos. Tente de novo em alguns minutos.'):c==='invalid_json'?'A resposta veio num formato inesperado. Clique de novo para tentar.':'Não consegui gerar as sugestões agora ('+(c||e.message||'erro')+'). Tente de novo.';
   }finally{aiCtl=null;btn.textContent='Encontrar melhores cortes'}
 };
 function useCut(s,e,hook,replace){
@@ -1254,7 +1270,7 @@ async function makePost(el){
     renderPost(el,[`${h}${em}\nComenta o que você achou 👇`,`${h}${em}`,`Você esperava por essa? 😳👇`],tags)};
   if(!sample){fallback();return}
   el.innerHTML='<div class="hint"><span class="spin"></span>Escrevendo legendas…</div>';
-  try{const r=await sample.json(`Você escreve legendas de post para TikTok de um canal brasileiro de cortes (${$('wm').value||'@pe.clipper'}).
+  try{const r=await sample.json(`Você escreve legendas de post para TikTok de um canal brasileiro de cortes (${$('wm').value.trim()||'um canal de cortes'}).
 Título na tela: ${title||'(sem título)'}
 Contexto: ${$('aiCtx').value.trim()||'(não informado)'}
 Créditos do criador: ${$('credits').value.trim()||'(não informado)'}
@@ -1392,7 +1408,7 @@ const _baseTags=baseTags;baseTags=function(){const fx=$('tagsFixed').value.split
 
 $('capReview').onclick=async()=>{
   if(!caps.length)return toast('Ainda não há legendas no corte');
-  if(!sample)return msg('A revisão usa o Claude e só funciona com o editor aberto pelo Claude. Use "Corrigir palavras" para trocar à mão.');
+  if(!sample)return msg('A revisão por IA não está disponível nesta página. Use "Corrigir palavras" para trocar à mão.');
   const b=$('capReview');b.disabled=true;b.innerHTML='<span class="spin"></span>Revisando…';
   try{
     const list=caps.slice(0,400),lines=list.map((c,i)=>`${i}|${c.t}`).join('\n');
@@ -1409,7 +1425,7 @@ Responda só JSON com as legendas que mudaram: {"correcoes":[{"i":0,"t":"texto c
     let n=0;(r.correcoes||[]).forEach(f=>{const c=list[+f.i];if(c&&typeof f.t==='string'&&f.t.trim()&&f.t.trim()!==c.t){c.t=f.t.trim();n++}});
     renderCaps();toast(n?`✨ ${n} legenda(s) corrigida(s)`:'As legendas já estavam certas 👍');
     if($('bleepAutoOn').checked)autoBleep(true);
-  }catch(e){toast(e&&e.code==='not_granted'?'O Claude não foi permitido nesta página':'Não consegui revisar agora. Tente de novo.')}
+  }catch(e){toast(e&&e.code==='not_granted'?'A revisão por IA não está liberada para este acesso':'Não consegui revisar agora. Tente de novo.')}
   b.disabled=false;b.textContent='✨ Revisar com o Claude'};
 
 let results=[];try{results=JSON.parse(localStorage.getItem('peclipper_results')||'[]')}catch(e){results=[]}
@@ -1498,7 +1514,7 @@ let postTab='tiktok';
 $('postTab').querySelectorAll('button').forEach(b=>b.onclick=()=>{postTab=b.dataset.v;$('postTab').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
   $('postBtn').textContent=postTab==='shorts'?'Gerar título e descrição do Shorts':'Gerar legenda do post';$('postOut').innerHTML=''});
 function shortsTags(){const t=baseTags().filter(x=>x!=='#fyp');return [...new Set(['#shorts',...t])].slice(0,8)}
-function renderShorts(el,items,tags){el.innerHTML='';const cr=$('credits').value.trim(),wm=$('wm').value.trim()||'@pe.clipper';
+function renderShorts(el,items,tags){el.innerHTML='';const cr=$('credits').value.trim(),wm=$('wm').value.trim()||'canal';
   const tip=document.createElement('div');tip.className='hint';tip.textContent='No YouTube: cole o título no campo Título e a descrição no campo Descrição. As 3 primeiras hashtags aparecem acima do título.';el.appendChild(tip);
   items.forEach((it,i)=>{let title=String(it.titulo||'').trim();if(title.length>100)title=title.slice(0,99).trim()+'…';
     const desc=`${String(it.descricao||'').trim()}\n\n${cr?'🎥 Créditos: '+cr+'\n':''}✂️ Cortes novos todo dia: inscreva-se no ${wm}\n\n${tags.join(' ')}`;
@@ -1518,7 +1534,7 @@ async function makeShorts(el){
     {titulo:`Você esperava por essa? 😳${who}`,descricao:`${h}. Assiste até o final 👀`}],tags);
   if(!sample){fallback();return}
   el.innerHTML='<div class="hint"><span class="spin"></span>Escrevendo título e descrição…</div>';
-  try{const r=await sample.json(`Você escreve título e descrição de YouTube Shorts para um canal brasileiro de cortes (${$('wm').value||'@pe.clipper'}).
+  try{const r=await sample.json(`Você escreve título e descrição de YouTube Shorts para um canal brasileiro de cortes (${$('wm').value.trim()||'um canal de cortes'}).
 Título na tela do vídeo: ${title||'(sem título)'}
 Contexto: ${$('aiCtx').value.trim()||'(não informado)'}
 Criador original: ${cr||'(não informado)'}
@@ -2013,7 +2029,7 @@ function enhanceOpts(opts){const sp=seriesInfo(),q=questionFor();
     if(sp)o+='\n'+seriesLine(sp);return o})}
 function pinText(){const sp=seriesInfo(),g=gameOf();
   return sp&&sp.part<sp.n?`A parte ${sp.part+1} já tá no perfil 👀 Qual streamer vocês querem ver amanhã${g?' no '+g.name:''}? 👇`:`Qual streamer vocês querem ver amanhã${g?' no '+g.name:''}? 👇`}
-function replyTexts(){const sp=seriesInfo(),cs=creatorShort(),wm=$('wm').value.trim()||'@pe.clipper';
+function replyTexts(){const sp=seriesInfo(),cs=creatorShort(),wm=$('wm').value.trim()||'perfil';
   return[sp&&sp.part<sp.n?`Parte ${sp.part+1} já tá no perfil 👀`:`Tem mais cortes${cs?' do '+cs:''} no perfil 👀`,`Amanhã tem mais${cs?' do '+cs:''}, fica ligado 🎮`,'KKKKKK ele não existe 😂','Qual parte você mais riu? 😂',`Segue o ${wm} que tem corte novo todo dia 🔥`]}
 function extrasCard(){const d=document.createElement('div');d.className='card';
   const pin=pinText(),rs=replyTexts();
@@ -2050,7 +2066,7 @@ function drawGrowth(){if(!loaded||!segs.length)return;const k=Math.min(W,H)/1080
     const f2=Math.max(26*k,fs*0.5),txt=`PARTE ${sp.part}/${sp.n}`;ctx.font=`900 ${f2}px Poppins`;ctx.textAlign='center';ctx.textBaseline='middle';
     const w2=ctx.measureText(txt).width+f2*1.2,h2=f2*1.5,y2=Math.max(h2/2+6*k,top-h2/2-6*k);ctx.fillStyle='#ffd60a';rr(W/2-w2/2,y2-h2/2,w2,h2,h2/2);ctx.fill();ctx.fillStyle='#000';ctx.fillText(txt,W/2,y2+2*k)}
   const ED=1.9,left=tot-p;if(!$('endOn').checked||tot<8||left>ED)return;
-  const a=Math.min(1,(ED-left)/0.3),e=1-Math.pow(1-a,3),wm=$('wm').value.trim()||'@pe.clipper',l2=sp&&sp.part<sp.n?`Parte ${sp.part+1} no perfil 👀`:($('endTxt').value.trim()||'Cortes novos todo dia 🎮');
+  const a=Math.min(1,(ED-left)/0.3),e=1-Math.pow(1-a,3),wm=$('wm').value.trim()||'O PERFIL',l2=sp&&sp.part<sp.n?`Parte ${sp.part+1} no perfil 👀`:($('endTxt').value.trim()||'Cortes novos todo dia 🎮');
   const cy=st.mode==='split'?H*(num('splitR')+(1-num('splitR'))*0.4):H*0.6;
   ctx.save();ctx.fillStyle=`rgba(0,0,0,${0.4*e})`;ctx.fillRect(0,0,W,H);ctx.globalAlpha=e;ctx.translate(W/2,cy);const sc=0.85+0.15*e;ctx.scale(sc,sc);
   const cw=W*0.84,ch=330*k,gr=ctx.createLinearGradient(-cw/2,0,cw/2,0);gr.addColorStop(0,'#25f4ee');gr.addColorStop(1,'#fe2c55');
@@ -2242,7 +2258,7 @@ const _drawCaption14=drawCaption;drawCaption=function(c,t,k){if($('capStyle').va
   <div class="hint">Recursos pra prender nos primeiros segundos. Tudo fica longe da lateral direita e do rodapé, onde ficam os botões do TikTok.</div>
   <label class="inl"><input type="checkbox" id="introZoom" checked> Zoom na entrada (0,6 s)</label>
   <div class="row"><label class="inl"><input type="checkbox" id="sideOn"> Texto vertical na lateral</label><input type="text" id="sideWord" placeholder="Ex.: CAOS" maxlength="14" style="flex:1"><input type="color" id="sideColor" value="#ff2b2b"></div>
-  <label class="inl"><input type="checkbox" id="mascotOn" checked> Mascote pe.clipper na chamada do story</label>
+  <label class="inl"><input type="checkbox" id="mascotOn"> Mascote animado na chamada do story</label>
   <div class="row" style="flex-wrap:wrap;margin-top:6px"><button class="btn sm pri" id="hooksBtn">🧪 3 ganchos → fila</button><button class="btn sm" id="agendaBtn">📅 Agenda da fila</button></div>
   <div id="hooksBox"></div><div id="agendaBox"></div>
   <details style="margin-top:8px"><summary><b>🔥 Radar: o que tá bombando</b></summary>
@@ -3266,6 +3282,14 @@ const _preCheck28=preCheck;preCheck=async function(){const out=await _preCheck28
     let on=false;try{on=localStorage.getItem('peclipper_simples')==='1'}catch(e){}
     t.onclick=()=>{on=!on;setModoSimples(on);t.textContent=on?'🔎 Avançado':'🙈 Simples';t.classList.toggle('pri',on)};
     quick.appendChild(t);if(on){setModoSimples(true);t.textContent='🔎 Avançado';t.classList.add('pri')}}
+})();
+// v30: @ do canal de cada comprador (salvo no navegador) + botão Sair quando o editor roda no site com código de acesso
+(function(){const w=$('wm');if(!w)return;
+  try{const v=localStorage.getItem('peclipper_wm');if(v!==null&&!w.value)w.value=v}catch(e){}
+  w.addEventListener('input',()=>{try{localStorage.setItem('peclipper_wm',w.value.trim())}catch(e){}});
+  if(!w.value.trim())setTimeout(()=>toast('Coloque o @ do seu canal em "Marca d’água e logo"'),1200);
+  if(!(window.claude&&claude.use)&&location.protocol.startsWith('http')){const b=document.querySelector('header .brand');
+    if(b){const a=document.createElement('a');a.href='/api/sair';a.textContent='Sair';a.className='btn xs';a.style.marginLeft='12px';b.after(a)}}
 })();
 </script>
 </body>
