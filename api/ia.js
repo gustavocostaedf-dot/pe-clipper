@@ -4,7 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { validarSessao } from '../lib/sessao.js';
 
 let client = null; // criado no primeiro pedido; lê ANTHROPIC_API_KEY
-const MODELO = process.env.PECLIPPER_MODELO || 'claude-opus-5-5';
+const MODELO = process.env.PECLIPPER_MODELO || 'claude-haiku-5-5';
 const ESFORCO = process.env.PECLIPPER_ESFORCO || 'low';
 const LIMITE_MES = parseInt(process.env.PECLIPPER_LIMITE_MES || '0', 10); // 0 = sem limite
 const COM_FALLBACK = /^claude-(opus-5|sonnet-5-5|fable-5)/.test(MODELO); // Haiku não tem fallback no servidor
