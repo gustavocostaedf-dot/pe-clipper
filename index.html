@@ -1452,7 +1452,7 @@ $('resImport').onclick=()=>$('resFile').click();
 $('resFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const arr=JSON.parse(await f.text());if(!Array.isArray(arr))throw 0;let n=0,u=0;
     arr.forEach(r=>{if(!r||typeof r!=='object')return;const key=x=>(x.title||'')+'|'+new Date(x.date).toDateString();
-      const ex=results.find(x=>(r.id&&x.id===r.id)||key(x)===key(r));if(ex){Object.assign(ex,r);u++}else{results.push({views:null,likes:null,...r,id:r.id||Date.now()+n});n++}});
+      const ex=results.find(x=>(r.id&&x.id===r.id)||key(x)===key(r)||(x.date&&r.date&&Math.abs(x.date-r.date)<60000));if(ex){Object.assign(ex,r);u++}else{results.push({views:null,likes:null,...r,id:r.id||Date.now()+n});n++}});
     storeResults();renderResults();$('resList').closest('details').open=true;toast(`📊 ${n} corte(s) importado(s)${u?`, ${u} atualizado(s)`:''}`)}catch(err){toast('Arquivo de resultados inválido')}};
 
 const touches=new Map();let pinch=null;
