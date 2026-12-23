@@ -520,9 +520,57 @@ let W=1080,H=1920,loaded=false,curFile=null,fileName='corte';
 let segs=[],sel=0,caps=[],zooms=[],logoImg=null,logoData=null,env=null,ENV_DT=0.1;
 const st={aspect:'9:16',mode:'blur',font:'Poppins',quality:10,fps:30,split:{tx:.85,ty:.2,bx:.5,by:.5}};
 let downloads=null,sample=null;
+// --- Acesso por codigo de licenca (usado pelo endpoint /api/sugerir) ---
+function licencaSalva(){try{return localStorage.getItem('peclipper_licenca')||''}catch(e){return''}}
+function guardarLicenca(c){try{c?localStorage.setItem('peclipper_licenca',c):localStorage.removeItem('peclipper_licenca')}catch(e){}}
+function pedirLicenca(forcar){
+  let c=forcar?'':licencaSalva();
+  if(!c){
+    c=(window.prompt('Digite o seu codigo de acesso do PE.CLIPPER:','')||'').trim();
+    if(!c)return '';
+    guardarLicenca(c);
+  }
+  return c;
+}
+// Substituto do ambiente de artifacts: manda o prompt para o servidor,
+// que guarda a chave da Anthropic e confere a licenca.
+function sampleViaApi(){
+  const paraBase64=b=>new Promise((ok,err)=>{const fr=new FileReader();
+    fr.onload=()=>ok(String(fr.result).split(',')[1]||'');fr.onerror=err;fr.readAsDataURL(b)});
+  return {
+    async limits(){return {images:{maxCount:6}}},
+    async json(prompt,opts){
+      opts=opts||{};
+      const lic=pedirLicenca(false);
+      if(!lic){const e=new Error('sem licenca');e.code='not_granted';throw e}
+      const imgs=[];
+      for(const b of (opts.images||[])){
+        try{imgs.push(await paraBase64(b))}catch(e){}
+      }
+      let r;
+      try{
+        r=await fetch('/api/sugerir',{method:'POST',signal:opts.signal,
+          headers:{'content-type':'application/json','x-peclipper-licenca':lic},
+          body:JSON.stringify({prompt:prompt,modelTier:opts.modelTier||'default',images:imgs})});
+      }catch(err){
+        if(err&&err.name==='AbortError'){const e=new Error('cancelado');e.code='cancelled';throw e}
+        const e=new Error('sem conexao com o servidor');e.code='network';throw e;
+      }
+      if(r.status===403){guardarLicenca('');const e=new Error('licenca invalida');e.code='not_granted';throw e}
+      if(r.status===429){const e=new Error('limite de uso');e.code='rate_limited';throw e}
+      if(!r.ok){
+        let d='';try{d=(await r.json()).mensagem||''}catch(e){}
+        const e=new Error(d||('erro '+r.status));e.code='server';throw e;
+      }
+      return await r.json();
+    }
+  };
+}
 if(window.claude&&claude.use){
   claude.use('downloads').then(d=>downloads=d).catch(()=>{});
   claude.use('sample').then(s=>sample=s).catch(()=>{});
+}else{
+  sample=sampleViaApi();
 }
 const fmt=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=t%60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
 const num=id=>parseFloat($(id).value);
