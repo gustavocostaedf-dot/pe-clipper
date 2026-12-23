@@ -526,7 +526,7 @@ function guardarLicenca(c){try{c?localStorage.setItem('peclipper_licenca',c):loc
 function pedirLicenca(forcar){
   let c=forcar?'':licencaSalva();
   if(!c){
-    c=(window.prompt('Digite o seu codigo de acesso do PE.CLIPPER:','')||'').trim();
+    c=(window.prompt('Digite o seu codigo de acesso do PE.CLIPPER.\n\nAcabou de comprar? O codigo e enviado logo apos a confirmacao do pagamento. Se ainda nao chegou, fale com o suporte pelo e-mail da compra.\n\nAinda nao assinou? Veja os planos em pe-clipper.vercel.app/planos','')||'').trim();
     if(!c)return '';
     guardarLicenca(c);
   }
