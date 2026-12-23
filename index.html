@@ -122,6 +122,8 @@ summary{padding:14px}
 #resumeBar{flex-wrap:wrap;width:92vw;top:12px}
 .modal{width:96vw;padding:16px}
 }
+.aviso-fallback{margin:10px 0;padding:10px 12px;border:1px solid #8a6d1f;border-radius:10px;
+  background:#2a2208;color:#ffd98a;font-size:13px;line-height:1.45}
 </style>
 </head>
 <body>
@@ -131,6 +133,7 @@ summary{padding:14px}
   <select id="quickModel" title="Modelo do criador" style="width:auto;max-width:220px"></select>
   <button class="btn" id="openBtn">Abrir vídeo</button>
   <button class="btn pri" id="exportBtn" disabled>Exportar corte</button>
+  <button class="btn sm" id="contaBtn" title="Ver ou trocar o seu codigo de acesso">Meu acesso</button>
   <input type="file" id="file" accept="video/*" hidden>
 </header>
 <main>
@@ -534,6 +537,21 @@ function pedirLicenca(forcar){
 }
 // Substituto do ambiente de artifacts: manda o prompt para o servidor,
 // que guarda a chave da Anthropic e confere a licenca.
+function painelDoAcesso(){
+  const atual=licencaSalva();
+  if(!atual){
+    const q=window.confirm('Voce ainda nao tem um codigo de acesso guardado neste navegador.\n\nJa comprou? Clique em OK para digitar o codigo que chegou no seu e-mail.\nAinda nao assinou? Clique em Cancelar para ver os planos.');
+    if(q){pedirLicenca(true);}else{window.open('/planos','_blank');}
+    return;
+  }
+  const q=window.prompt('Seu codigo de acesso guardado neste navegador:\n\n'+atual+'\n\nPara trocar, apague e digite outro. Para sair deste navegador, apague tudo e deixe em branco.',atual);
+  if(q===null)return;
+  const novo=q.trim().toUpperCase();
+  if(!novo){guardarLicenca('');window.alert('Codigo apagado deste navegador.');return}
+  guardarLicenca(novo);
+  window.alert('Codigo guardado.');
+}
+
 function tipoDoPrompt(p){
   const s=String(p||'').slice(0,120);
   if(s.includes('especialista em cortes virais'))return 'viralizar';
@@ -565,7 +583,17 @@ function sampleViaApi(){
         if(err&&err.name==='AbortError'){const e=new Error('cancelado');e.code='cancelled';throw e}
         const e=new Error('sem conexao com o servidor');e.code='network';throw e;
       }
-      if(r.status===403){guardarLicenca('');const e=new Error('licenca invalida');e.code='not_granted';throw e}
+      if(r.status===403){
+        let d=null;try{d=await r.json()}catch(e){}
+        const inativa=d&&d.erro==='assinatura_inativa';
+        // So apaga o codigo guardado quando ele nao existe. Numa assinatura
+        // atrasada o codigo esta certo: apagar faria o cliente redigitar em loop.
+        if(!inativa)guardarLicenca('');
+        const e=new Error(inativa?'assinatura inativa':'codigo desconhecido');
+        e.code=inativa?'assinatura_inativa':'codigo_desconhecido';
+        e.statusAssinatura=d&&d.status;
+        throw e;
+      }
       if(r.status===429){
         let d=null;try{d=await r.json()}catch(e){}
         if(d&&d.erro==='limite_do_plano'){
@@ -578,9 +606,36 @@ function sampleViaApi(){
         let d='';try{d=(await r.json()).mensagem||''}catch(e){}
         const e=new Error(d||('erro '+r.status));e.code='server';throw e;
       }
-      return await r.json();
+      const js=await r.json();
+      if(js&&js._plano)window.__peclipperPlano=js._plano;
+      return js;
     }
   };
+}
+// Texto do erro, do jeito que o cliente precisa ler.
+function textoDoErro(e){
+  const c=e&&e.code;
+  if(c==='cancelled')return 'Cancelado.';
+  if(c==='codigo_desconhecido')return 'Nao reconheci esse codigo de acesso. Confira o codigo que chegou no seu e-mail de compra, ou veja os planos em pe-clipper.vercel.app/planos';
+  if(c==='assinatura_inativa'){
+    const s=e.statusAssinatura;
+    if(s==='atrasada')return 'O pagamento da sua assinatura esta pendente. Assim que a Cakto confirmar, o acesso volta sozinho.';
+    if(s==='reembolsada')return 'Esta assinatura foi reembolsada, entao o acesso foi encerrado.';
+    return 'Sua assinatura esta cancelada. Para voltar, assine de novo em pe-clipper.vercel.app/planos';
+  }
+  if(c==='rate_limited'){
+    const p=window.__peclipperPlano;
+    if(p)return 'Voce usou as '+p.limite+' analises do plano '+p.plano+' neste mes. O contador zera no dia 1o. Para mais, suba de plano em pe-clipper.vercel.app/planos';
+    return 'Voce chegou ao limite de analises do seu plano neste mes. O contador zera no dia 1o.';
+  }
+  if(c==='network')return 'Nao consegui falar com o servidor. Confira a sua internet e tente de novo.';
+  if(c==='invalid_json'||c==='resposta_fora_do_formato')return 'A resposta veio num formato inesperado. Clique de novo para tentar.';
+  return 'Nao consegui gerar as sugestoes agora. Tente de novo em instantes.';
+}
+function textoDoPlano(){
+  const p=window.__peclipperPlano;
+  if(!p||!p.limite||p.limite>=9999)return '';
+  return ' Analise '+p.usados+' de '+p.limite+' deste mes.';
 }
 if(window.claude&&claude.use){
   claude.use('downloads').then(d=>downloads=d).catch(()=>{});
@@ -604,6 +659,7 @@ $('resetSplit').onclick=()=>{st.split={tx:.85,ty:.2,bx:.5,by:.5};$('splitR').val
 function setAspect(){if(st.aspect==='9:16'){W=1080;H=1920}else if(st.aspect==='1:1'){W=H=1080}else{W=1920;H=1080}cv.width=W;cv.height=H}
 
 $('openBtn').onclick=()=>$('file').click();
+$('contaBtn').onclick=()=>painelDoAcesso();
 $('drop').onclick=()=>$('file').click();
 $('file').onchange=e=>e.target.files[0]&&load(e.target.files[0]);
 ['dragover','dragenter'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();$('drop').classList.add('over')}));
@@ -1179,11 +1235,20 @@ $('aiBtn').onclick=async()=>{
   vid.pause();out.innerHTML='';btn.textContent='Parar';
   try{
     stat.innerHTML='<span class="spin"></span>Medindo a energia do áudio…';
-    let cands;
+    let cands,semEnergia=null;
     try{await analyze();cands=hotWindows(L,6)}catch(e){
+      semEnergia=(e&&e.message)||'erro ao ler o audio';
       const n=6;cands=[...Array(n)].map((_,i)=>{const s=(vid.duration-L)*(i+.5)/n;return{s:Math.max(0,s),e:Math.min(vid.duration,s+L),score:0}})}
     renderHot(cands);
-    if(!sample){stat.textContent='Acima estão os trechos com mais energia no áudio. Para títulos, legenda do post e hashtags, abra o editor pelo Claude (as sugestões usam sua conta Claude).';return}
+    if(semEnergia){
+      // Sem isso, 6 pedacos iguais apareciam como se fossem "os momentos com
+      // mais energia" e o cliente nunca saberia que a medicao nao rodou.
+      const av=document.createElement('div');
+      av.className='aviso-fallback';
+      av.textContent='Nao consegui medir a energia do audio deste video ('+semEnergia+'). Os trechos acima sao apenas 6 pedacos igualmente espacados, nao os momentos mais fortes. Corte um pedaco menor do video e tente de novo para ter a selecao de verdade.';
+      out.appendChild(av);
+    }
+    if(!sample){stat.textContent='Acima estão os trechos com mais energia no áudio. As sugestões de corte, títulos e legendas não estão disponíveis agora — recarregue a página e tente de novo.';return}
     stat.innerHTML='<span class="spin"></span>Capturando quadros dos melhores momentos…';
     let maxImg=0;try{const lim=await sample.limits();maxImg=lim.images?Math.min(lim.images.maxCount,6):0}catch(e){}
     const imgs=[];const keep=vid.currentTime;
@@ -1217,10 +1282,9 @@ Responda só com JSON neste formato:
     stat.innerHTML='<span class="spin"></span>O Claude está escolhendo os cortes e escrevendo os textos… (pode levar até 1 minuto)';
     aiCtl=new AbortController();
     const r=await sample.json(prompt,{images:imgs.length?imgs:undefined,signal:aiCtl.signal,modelTier:'default'});
-    renderAI(r);stat.textContent='Pronto! Escolha um corte para aplicar no editor.';
+    renderAI(r);stat.textContent='Pronto! Escolha um corte para aplicar no editor.'+textoDoPlano();
   }catch(e){
-    const c=e&&e.code;
-    stat.textContent=c==='cancelled'?'Cancelado.':c==='not_granted'||c==='sampling_disabled'?'As sugestões do Claude não foram permitidas. Os trechos com mais energia continuam acima.':c==='rate_limited'?'Muitos pedidos seguidos. Tente de novo em alguns minutos.':c==='invalid_json'?'A resposta veio num formato inesperado. Clique de novo para tentar.':'Não consegui gerar as sugestões agora ('+(c||e.message||'erro')+'). Tente de novo.';
+    stat.textContent=textoDoErro(e);
   }finally{aiCtl=null;btn.textContent='Encontrar melhores cortes'}
 };
 function useCut(s,e,hook,replace){
@@ -1473,7 +1537,7 @@ Responda só JSON com as legendas que mudaram: {"correcoes":[{"i":0,"t":"texto c
     let n=0;(r.correcoes||[]).forEach(f=>{const c=list[+f.i];if(c&&typeof f.t==='string'&&f.t.trim()&&f.t.trim()!==c.t){c.t=f.t.trim();n++}});
     renderCaps();toast(n?`✨ ${n} legenda(s) corrigida(s)`:'As legendas já estavam certas 👍');
     if($('bleepAutoOn').checked)autoBleep(true);
-  }catch(e){toast(e&&e.code==='not_granted'?'O Claude não foi permitido nesta página':'Não consegui revisar agora. Tente de novo.')}
+  }catch(e){toast(textoDoErro(e))}
   b.disabled=false;b.textContent='✨ Revisar com o Claude'};
 
 let results=[];try{results=JSON.parse(localStorage.getItem('peclipper_results')||'[]')}catch(e){results=[]}

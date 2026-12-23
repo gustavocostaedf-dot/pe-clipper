@@ -112,10 +112,17 @@ module.exports = async function handler(req, res) {
       mensagem: 'Nao consegui validar seu acesso agora. Tente de novo em instantes.',
     });
   }
-  if (!lib.licencaVale(licenca)) {
+  if (!licenca) {
     return res.status(403).json({
       erro: 'licenca_invalida',
-      mensagem: 'Codigo de acesso invalido, cancelado ou vencido.',
+      mensagem: 'Nao reconheci esse codigo de acesso.',
+    });
+  }
+  if (!lib.licencaVale(licenca)) {
+    return res.status(403).json({
+      erro: 'assinatura_inativa',
+      status: licenca.status,
+      mensagem: 'Sua assinatura esta cancelada ou com pagamento pendente.',
     });
   }
 
@@ -195,7 +202,11 @@ module.exports = async function handler(req, res) {
 
     const json = extrairJSON(texto);
     if (!json) {
-      return res.status(502).json({ erro: 'resposta_fora_do_formato', mensagem: texto.slice(0, 500) });
+      console.error('resposta fora do formato:', texto.slice(0, 500));
+      return res.status(502).json({
+        erro: 'resposta_fora_do_formato',
+        mensagem: 'A IA respondeu fora do formato esperado. Clique de novo para tentar.',
+      });
     }
 
     // --- Registro do uso (nao derruba a resposta se falhar) ---

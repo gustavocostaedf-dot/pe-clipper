@@ -6,8 +6,17 @@
 <title>PE.CLIPPER — 2 horas de live viram cortes prontos</title>
 <meta name="description" content="Editor de cortes com IA: a inteligência lê a transcrição da sua live, escolhe os melhores momentos e escreve o gancho, a legenda e as hashtags. Oferta de fundador: R$ 39,90 por mês.">
 <meta property="og:title" content="PE.CLIPPER — 2 horas de live viram cortes prontos">
-<meta property="og:description" content="A IA lê a transcrição e o corte segue a fala. Oferta de fundador: R$ 39,90/mês, preço fixo por 12 meses, 10 primeiros.">
+<meta property="og:description" content="A IA lê a transcrição da sua live, escolhe os melhores momentos e escreve o gancho, a legenda e as hashtags. O corte segue a fala.">
 <meta property="og:type" content="website">
+<meta property="og:image" content="https://pe-clipper.vercel.app/planos/compartilhar.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="PE.CLIPPER — editor de cortes com IA">
+<meta property="og:url" content="https://pe-clipper.vercel.app/planos">
+<meta property="og:site_name" content="PE.CLIPPER">
+<meta property="og:locale" content="pt_BR">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://pe-clipper.vercel.app/planos">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Archivo+Black&display=swap" rel="stylesheet">
@@ -38,7 +47,7 @@ h1,h2,h3,.marca,.preco{font-family:'Archivo Black','Archivo',system-ui,sans-seri
 header{padding:26px 0 8px;text-align:center}
 .marca{color:var(--ciano);font-size:18px;letter-spacing:.14em}
 
-.topo{text-align:center;padding:26px 0 8px}
+.topo{text-align:center;padding:26px 20px 8px}
 h1{font-size:clamp(30px,6.4vw,54px)}
 h1 em{font-style:normal;color:var(--ciano)}
 .sub{color:var(--suave);font-size:clamp(15px,2.3vw,19px);max-width:620px;margin:16px auto 0}
@@ -72,7 +81,7 @@ video{
   text-decoration:none;transition:transform .12s ease,filter .12s ease;
 }
 .btn:hover{transform:translateY(-2px);filter:brightness(1.07)}
-.btn.vazio{background:transparent;color:var(--texto);border:1.5px solid var(--borda);font-size:16px}
+.btn.vazio{background:transparent;color:var(--texto);border:1.5px solid #6a5bb8;font-size:16px}
 .btn.vazio:hover{border-color:var(--ciano);color:var(--ciano)}
 .vagas{color:var(--suave);font-size:13.5px;margin-top:14px}
 
@@ -112,7 +121,7 @@ footer a{color:var(--ciano);text-decoration:none}
 </div>
 
 <div class="palco">
-  <video src="/planos/demo.mp4" poster="/planos/poster.jpg" controls playsinline preload="metadata" muted loop></video>
+  <video src="/planos/demo.mp4" poster="/planos/poster.jpg" controls playsinline preload="metadata" aria-label="Demonstração de 18 segundos: uma live sendo transformada em corte vertical pelo PE.CLIPPER" muted loop></video>
 </div>
 <p class="legenda-video">18 segundos mostrando como funciona</p>
 
@@ -124,7 +133,7 @@ footer a{color:var(--ciano);text-decoration:none}
     <div class="preco">R$ 39,90<span> /mês</span></div>
     <p class="fixo">Preço fixo garantido por 12 meses</p>
     <a class="btn" href="https://pay.cakto.com.br/7xgjkt2">Quero ser fundador</a>
-    <p class="vagas">Depois das 10 vagas, o plano Pro volta a R$ 59,90.</p>
+    <p class="vagas">São 10 vagas. Quando acabarem, esta oferta sai do ar e o plano Pro volta a R$ 59,90 — quem entrou antes continua pagando R$ 39,90 por 12 meses.</p>
   </div>
 </div>
 
@@ -189,9 +198,30 @@ footer a{color:var(--ciano);text-decoration:none}
     </div>
   </div>
 
+  <p class="vagas" style="text-align:center;margin-bottom:18px">
+    <strong style="color:var(--amarelo)">Roda no computador, não no celular.</strong>
+    O editor precisa de Google Chrome ou Microsoft Edge atualizado no Windows, Mac ou Linux —
+    a exportação do vídeo usa recursos que só esses dois navegadores têm.
+    Você pode assinar pelo celular e usar no computador.
+  </p>
+
   <div class="nota">
-    <strong>O vídeo não sai do seu computador.</strong> O corte é montado e exportado dentro do seu próprio navegador — nada é enviado para servidor nenhum. Só o texto da transcrição é usado pela IA para escolher os momentos e escrever os títulos.<br><br>
-    <strong>Requisitos:</strong> computador com navegador atualizado, de preferência o Chrome. Pagamento por Pix ou cartão, e você cancela quando quiser.
+    <strong>O arquivo do vídeo não sai do seu computador.</strong> O corte é montado e exportado dentro do próprio navegador — a gravação inteira nunca é enviada para lugar nenhum. Para escolher os melhores momentos, a IA recebe o texto da transcrição e até 6 quadros (imagens soltas) dos trechos candidatos. Esse material é processado pela API da Anthropic, não é usado para treinar modelo nenhum e não fica guardado por nós.<br><br>
+    <strong>Como você recebe o acesso.</strong> Assim que o pagamento é confirmado, chega no seu e-mail um código no formato PEC-XXXX-XXXX. Você abre <a href="https://pe-clipper.vercel.app">pe-clipper.vercel.app</a> no Chrome, cola o código uma vez e pronto. Cartão é na hora; Pix leva alguns minutos.<br><br>
+    <strong>Preço.</strong> Os valores acima são o da assinatura. A Cakto cobra ainda uma taxa de serviço de R$ 0,99 por cobrança, então o total fica R$ 30,89 no Essencial, R$ 40,89 no Fundador e R$ 60,89 no Pro.
+  </div>
+</section>
+
+<section class="env">
+  <h2 class="titulo">Antes de assinar</h2>
+  <div class="nota">
+    <strong>7 dias para desistir.</strong> Pelo Código de Defesa do Consumidor (art. 49), você tem 7 dias corridos a partir da compra para desistir e receber 100% do valor de volta, sem precisar justificar. É só escrever para o e-mail abaixo — a devolução é feita pela Cakto, na mesma forma de pagamento.<br><br>
+    <strong>Como cancelar.</strong> A qualquer momento, sem multa e sem fidelidade: escreva para o e-mail abaixo, ou cancele direto no painel da Cakto pelo link que chega no seu e-mail de compra. O cancelamento vale a partir da próxima cobrança e você continua usando até o fim do mês já pago.<br><br>
+    <strong>Privacidade.</strong> Guardamos seu nome, seu e-mail e o código da sua assinatura para liberar o acesso e dar suporte. Para pedir seus dados ou a exclusão deles, escreva para o e-mail abaixo.
+    <!-- FALTA, E E OBRIGATORIO POR LEI (Decreto 7.962/2013, art. 2): nome completo
+         ou razao social, CPF ou CNPJ e cidade/UF de quem vende. O caminho
+         recomendado e abrir um MEI e usar o CNPJ, para nao expor CPF num site
+         aberto. Acrescentar aqui antes de divulgar o link. -->
   </div>
 </section>
 
