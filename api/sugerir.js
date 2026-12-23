@@ -160,6 +160,16 @@ module.exports = async function handler(req, res) {
       });
     }
 
+    // Contagem de tokens da chamada, para medir custo. Chave com "_" para
+    // nao colidir com os campos que o app le.
+    if (dados.usage) {
+      json._uso = {
+        modelo: modelo,
+        entrada: dados.usage.input_tokens,
+        saida: dados.usage.output_tokens,
+      };
+    }
+
     res.setHeader('cache-control', 'no-store');
     return res.status(200).json(json);
   } catch (e) {
