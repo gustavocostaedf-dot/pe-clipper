@@ -26,7 +26,16 @@ const CORTA = {
   purchase_declined: 'atrasada',
 };
 
-const DIAS_DE_FOLGA = 35; // um mes mais alguns dias de tolerancia
+const DIAS_DE_FOLGA = 5; // tolerancia depois da data do proximo pagamento
+
+// A Cakto manda next_payment_date na assinatura. Usar essa data e mais exato
+// que supor um mes; se nao vier, cai em 30 dias a partir de agora.
+function validadeAte(dados) {
+  const prox = dados && dados.subscription && dados.subscription.next_payment_date;
+  const base = prox ? Date.parse(prox) : NaN;
+  const quando = Number.isFinite(base) ? base : Date.now() + 30 * 86400000;
+  return new Date(quando + DIAS_DE_FOLGA * 86400000).toISOString();
+}
 
 function lerCorpo(req) {
   if (req.body && typeof req.body === 'object') return Promise.resolve(req.body);
@@ -111,7 +120,7 @@ module.exports = async function handler(req, res) {
 
     if (LIBERA.includes(evento)) {
       const plano = planoDe(dados);
-      const expira = new Date(Date.now() + DIAS_DE_FOLGA * 86400000).toISOString();
+      const expira = validadeAte(dados);
 
       if (atual) {
         await lib.sb(`licencas?id=eq.${atual.id}`, {
