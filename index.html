@@ -534,6 +534,14 @@ function pedirLicenca(forcar){
 }
 // Substituto do ambiente de artifacts: manda o prompt para o servidor,
 // que guarda a chave da Anthropic e confere a licenca.
+function tipoDoPrompt(p){
+  const s=String(p||'').slice(0,120);
+  if(s.includes('especialista em cortes virais'))return 'viralizar';
+  if(s.includes('Crie ganchos'))return 'titulos';
+  if(s.includes('revisa legendas'))return 'legendas';
+  if(s.includes('legendas de post')||s.includes('titulo e descricao')||s.includes('título e descrição'))return 'post';
+  return 'outro';
+}
 function sampleViaApi(){
   const paraBase64=b=>new Promise((ok,err)=>{const fr=new FileReader();
     fr.onload=()=>ok(String(fr.result).split(',')[1]||'');fr.onerror=err;fr.readAsDataURL(b)});
@@ -551,13 +559,21 @@ function sampleViaApi(){
       try{
         r=await fetch('/api/sugerir',{method:'POST',signal:opts.signal,
           headers:{'content-type':'application/json','x-peclipper-licenca':lic},
-          body:JSON.stringify({prompt:prompt,modelTier:opts.modelTier||'default',images:imgs})});
+          body:JSON.stringify({prompt:prompt,tipo:tipoDoPrompt(prompt),
+            modelTier:opts.modelTier||'default',images:imgs})});
       }catch(err){
         if(err&&err.name==='AbortError'){const e=new Error('cancelado');e.code='cancelled';throw e}
         const e=new Error('sem conexao com o servidor');e.code='network';throw e;
       }
       if(r.status===403){guardarLicenca('');const e=new Error('licenca invalida');e.code='not_granted';throw e}
-      if(r.status===429){const e=new Error('limite de uso');e.code='rate_limited';throw e}
+      if(r.status===429){
+        let d=null;try{d=await r.json()}catch(e){}
+        if(d&&d.erro==='limite_do_plano'){
+          try{toast(d.mensagem)}catch(e){}
+          const e=new Error(d.mensagem);e.code='rate_limited';throw e;
+        }
+        const e=new Error('limite de uso');e.code='rate_limited';throw e;
+      }
       if(!r.ok){
         let d='';try{d=(await r.json()).mensagem||''}catch(e){}
         const e=new Error(d||('erro '+r.status));e.code='server';throw e;
