@@ -56,16 +56,29 @@ function lerCorpo(req) {
   });
 }
 
+// Devolve { plano, certo }. certo=true so quando o id da oferta esta em
+// CAKTO_OFERTAS. Fora disso e chute pelo preco, e o chute nunca pode
+// rebaixar quem ja esta num plano melhor.
 function planoDe(dados) {
   const oferta = (dados && dados.offer) || {};
   try {
     const mapa = JSON.parse(process.env.CAKTO_OFERTAS || '{}');
-    if (oferta.id && mapa[oferta.id]) return mapa[oferta.id];
+    for (const id of [oferta.id, oferta.short_id, dados && dados.offer_id]) {
+      if (id && mapa[id]) return { plano: mapa[id], certo: true };
+    }
   } catch (e) {
-    /* mapa invalido: cai no preco */
+    console.error('CAKTO_OFERTAS invalido');
   }
-  const preco = Number(oferta.price) || 0;
-  return preco >= 45 ? 'pro' : 'essencial';
+  // A Cakto pode mandar o preco em reais ou em centavos.
+  const bruto = Number(oferta.price) || 0;
+  const reais = bruto > 500 ? bruto / 100 : bruto;
+  // Essencial 29,90 / Fundador 39,90 / Pro 59,90 -> o corte fica em 35.
+  const plano = reais >= 35 ? 'pro' : 'essencial';
+  console.error(
+    'oferta fora de CAKTO_OFERTAS, plano chutado pelo preco:',
+    JSON.stringify({ id: oferta.id || null, price: oferta.price, plano })
+  );
+  return { plano, certo: false };
 }
 
 module.exports = async function handler(req, res) {
@@ -119,16 +132,28 @@ module.exports = async function handler(req, res) {
     const atual = achadas && achadas[0] ? achadas[0] : null;
 
     if (LIBERA.includes(evento)) {
-      const plano = planoDe(dados);
+      const { plano, certo } = planoDe(dados);
       const expira = validadeAte(dados);
 
       if (atual) {
+        // Numa renovacao o payload costuma vir sem a oferta. Mexer no plano
+        // com base num chute rebaixaria um Pro para 15 analises em silencio.
+        const mudanca = { status: 'ativa', expira_em: expira };
+        if (certo) {
+          mudanca.plano = plano;
+          mudanca.limite_mensal = LIMITES[plano] || 15;
+        }
         await lib.sb(`licencas?id=eq.${atual.id}`, {
           method: 'PATCH',
           headers: { prefer: 'return=minimal' },
-          body: { status: 'ativa', plano, limite_mensal: LIMITES[plano] || 15, expira_em: expira },
+          body: mudanca,
         });
-        return res.status(200).json({ ok: true, acao: 'renovada', codigo: atual.codigo, plano });
+        return res.status(200).json({
+          ok: true,
+          acao: 'renovada',
+          codigo: atual.codigo,
+          plano: certo ? plano : atual.plano,
+        });
       }
 
       const codigo = lib.novoCodigo();
@@ -163,6 +188,6 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({ ok: true, acao: 'registrado', evento });
   } catch (e) {
     console.error('webhook cakto:', e.message);
-    return res.status(500).json({ erro: 'falha', mensagem: e.message });
+    return res.status(500).json({ erro: 'falha' });
   }
 };

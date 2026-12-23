@@ -1,3 +1,5 @@
+const crypto = require('crypto');
+
 // Helpers compartilhados pelos endpoints do PE.CLIPPER.
 // Arquivos com _ na frente nao viram rota no Vercel.
 
@@ -29,11 +31,16 @@ async function sb(caminho, opcoes) {
   return texto ? JSON.parse(texto) : null;
 }
 
-// Busca a licenca pelo codigo, sem diferenciar maiuscula de minuscula.
+// Formato exato do codigo. Vale como filtro de entrada: nada que nao seja
+// um codigo de verdade chega ao banco, entao curinga de LIKE nao existe aqui.
+const FORMATO_CODIGO = /^PEC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/;
+
+// Busca a licenca pelo codigo. Comparacao exata, nunca ilike: com ilike,
+// um codigo como "*" ou "%" casaria com qualquer licenca da tabela.
 async function buscarLicenca(codigo) {
-  const c = encodeURIComponent(String(codigo || '').trim());
-  if (!c) return null;
-  const linhas = await sb(`licencas?codigo=ilike.${c}&select=*&limit=1`);
+  const c = String(codigo || '').trim().toUpperCase();
+  if (!FORMATO_CODIGO.test(c)) return null;
+  const linhas = await sb(`licencas?codigo=eq.${encodeURIComponent(c)}&select=*&limit=1`);
   return linhas && linhas[0] ? linhas[0] : null;
 }
 
@@ -49,7 +56,10 @@ async function usoDoMes(licencaId, tipo) {
     method: 'POST',
     body: { p_licenca: licencaId, p_tipo: tipo || 'viralizar' },
   });
-  return typeof r === 'number' ? r : 0;
+  const n = typeof r === 'number' ? r : Number(Array.isArray(r) ? r[0] : r && r.uso_do_mes);
+  // Se a contagem nao vier, e melhor recusar do que liberar sem teto.
+  if (!Number.isFinite(n)) throw new Error('contagem de uso indisponivel');
+  return n;
 }
 
 async function registrarUso(registro) {
@@ -63,8 +73,7 @@ async function registrarUso(registro) {
 // Codigo no formato PEC-XXXX-XXXX, sem letras que se confundem com numeros.
 function novoCodigo() {
   const alfabeto = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const bloco = () =>
-    Array.from({ length: 4 }, () => alfabeto[Math.floor(Math.random() * alfabeto.length)]).join('');
+  const bloco = () => Array.from(crypto.randomBytes(4), (b) => alfabeto[b % 32]).join('');
   return `PEC-${bloco()}-${bloco()}`;
 }
 

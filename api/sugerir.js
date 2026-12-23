@@ -6,8 +6,6 @@
 //   ANTHROPIC_API_KEY           chave da API (obrigatoria)
 //   SUPABASE_URL                url do projeto Supabase
 //   SUPABASE_SERVICE_ROLE_KEY   chave service role do Supabase
-//   PECLIPPER_LICENCAS          lista de codigos separados por virgula.
-//                               So e usada se o Supabase nao estiver configurado.
 
 const lib = require('./_lib');
 
@@ -19,9 +17,16 @@ const MODELOS = {
 const MAX_PROMPT = 200000;
 const MAX_IMAGENS = 6;
 
-// So o Viralizar conta para o teto: ele usa Sonnet e e o que custa.
-// As demais chamadas rodam no Haiku e custam fracoes de centavo.
-const TIPOS_COM_TETO = ['viralizar'];
+// O modelo e o teto sao decididos AQUI, pelo recurso pedido. O cliente nao
+// escolhe modelo: se escolhesse, bastaria pedir Sonnet num tipo sem teto.
+// Invariante: Sonnet so roda no viralizar, e todo viralizar conta no teto.
+const RECURSOS = {
+  viralizar: { modelo: MODELOS.default, maxTokens: 8000, conta: true },
+  legendas: { modelo: MODELOS.quick, maxTokens: 4000, conta: false },
+  titulos: { modelo: MODELOS.quick, maxTokens: 2000, conta: false },
+  post: { modelo: MODELOS.quick, maxTokens: 2000, conta: false },
+  outro: { modelo: MODELOS.quick, maxTokens: 2000, conta: false },
+};
 
 function lerCorpo(req) {
   if (req.body && typeof req.body === 'object') return Promise.resolve(req.body);
@@ -61,15 +66,6 @@ function extrairJSON(texto) {
   return null;
 }
 
-// Enquanto o Supabase nao estiver ligado, cai na lista da variavel de ambiente.
-function valeNaListaFixa(codigo) {
-  const lista = String(process.env.PECLIPPER_LICENCAS || '')
-    .split(',')
-    .map((c) => c.trim().toUpperCase())
-    .filter(Boolean);
-  return lista.length > 0 && lista.includes(String(codigo || '').trim().toUpperCase());
-}
-
 module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.setHeader('Allow', 'POST');
@@ -95,38 +91,55 @@ module.exports = async function handler(req, res) {
   const prompt = String(corpo.prompt || '').slice(0, MAX_PROMPT);
   if (!prompt.trim()) return res.status(400).json({ erro: 'prompt_vazio' });
 
-  const tipo = ['viralizar', 'titulos', 'legendas', 'post'].includes(corpo.tipo) ? corpo.tipo : 'outro';
-  const modelo = MODELOS[corpo.modelTier] || MODELOS.default;
-  const maxTokens = corpo.modelTier === 'quick' ? 2000 : 8000;
+  const tipo = Object.prototype.hasOwnProperty.call(RECURSOS, corpo.tipo) ? corpo.tipo : 'outro';
+  const recurso = RECURSOS[tipo];
+  const modelo = recurso.modelo;
+  const maxTokens = recurso.maxTokens;
 
   // --- Licenca e teto ---
+  if (!lib.configurado()) {
+    console.error('SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY ausentes');
+    return res.status(503).json({ erro: 'indisponivel', mensagem: 'Servico indisponivel no momento.' });
+  }
+
   let licenca = null;
-  if (lib.configurado()) {
+  try {
+    licenca = await lib.buscarLicenca(codigo);
+  } catch (e) {
+    console.error('falha ao buscar licenca:', e.message);
+    return res.status(503).json({
+      erro: 'falha_no_banco',
+      mensagem: 'Nao consegui validar seu acesso agora. Tente de novo em instantes.',
+    });
+  }
+  if (!lib.licencaVale(licenca)) {
+    return res.status(403).json({
+      erro: 'licenca_invalida',
+      mensagem: 'Codigo de acesso invalido, cancelado ou vencido.',
+    });
+  }
+
+  const limite = Number(licenca.limite_mensal);
+  if (recurso.conta) {
+    let usados;
     try {
-      licenca = await lib.buscarLicenca(codigo);
+      usados = await lib.usoDoMes(licenca.id, 'viralizar');
     } catch (e) {
-      return res.status(503).json({ erro: 'falha_no_banco', mensagem: e.message });
-    }
-    if (!lib.licencaVale(licenca)) {
-      return res.status(403).json({
-        erro: 'licenca_invalida',
-        mensagem: 'Codigo de acesso invalido, cancelado ou vencido.',
+      console.error('falha ao contar uso:', e.message);
+      return res.status(503).json({
+        erro: 'falha_no_banco',
+        mensagem: 'Nao consegui conferir o seu uso do mes agora. Tente de novo em instantes.',
       });
     }
-    if (TIPOS_COM_TETO.includes(tipo)) {
-      const usados = await lib.usoDoMes(licenca.id, tipo);
-      if (usados >= licenca.limite_mensal) {
-        return res.status(429).json({
-          erro: 'limite_do_plano',
-          mensagem: `Voce usou ${usados} de ${licenca.limite_mensal} analises do seu plano neste mes.`,
-          plano: licenca.plano,
-          usados,
-          limite: licenca.limite_mensal,
-        });
-      }
+    if (!Number.isFinite(limite) || usados >= limite) {
+      return res.status(429).json({
+        erro: 'limite_do_plano',
+        mensagem: `Voce usou ${usados} de ${limite} analises do seu plano neste mes.`,
+        plano: licenca.plano,
+        usados,
+        limite,
+      });
     }
-  } else if (!valeNaListaFixa(codigo)) {
-    return res.status(403).json({ erro: 'licenca_invalida', mensagem: 'Codigo de acesso invalido.' });
   }
 
   const chave = process.env.ANTHROPIC_API_KEY;
@@ -143,9 +156,12 @@ module.exports = async function handler(req, res) {
   }
   conteudo.push({ type: 'text', text: prompt });
 
+  const corta = new AbortController();
+  const relogio = setTimeout(() => corta.abort(), 240000);
   try {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
+      signal: corta.signal,
       headers: {
         'content-type': 'application/json',
         'x-api-key': chave,
@@ -160,10 +176,14 @@ module.exports = async function handler(req, res) {
 
     if (!r.ok) {
       const detalhe = await r.text();
+      console.error('anthropic', r.status, detalhe.slice(0, 500));
       const status = r.status === 429 ? 429 : r.status === 401 ? 503 : 502;
       return res.status(status).json({
         erro: r.status === 429 ? 'limite_de_uso' : 'falha_na_api',
-        mensagem: detalhe.slice(0, 500),
+        mensagem:
+          r.status === 429
+            ? 'Muitos pedidos ao mesmo tempo. Tente de novo em alguns segundos.'
+            : 'A geracao falhou agora. Tente de novo em instantes.',
       });
     }
 
@@ -193,11 +213,11 @@ module.exports = async function handler(req, res) {
       } catch (e) {
         console.error('nao consegui registrar o uso:', e.message);
       }
-      if (TIPOS_COM_TETO.includes(tipo)) {
+      if (recurso.conta) {
         json._plano = {
           plano: licenca.plano,
-          usados: (await lib.usoDoMes(licenca.id, tipo).catch(() => null)),
-          limite: licenca.limite_mensal,
+          usados: await lib.usoDoMes(licenca.id, 'viralizar').catch(() => null),
+          limite,
         };
       }
     }
@@ -207,6 +227,12 @@ module.exports = async function handler(req, res) {
     res.setHeader('cache-control', 'no-store');
     return res.status(200).json(json);
   } catch (e) {
-    return res.status(502).json({ erro: 'falha_na_chamada', mensagem: String(e && e.message) });
+    console.error('falha na chamada:', e && e.message);
+    return res.status(502).json({
+      erro: 'falha_na_chamada',
+      mensagem: 'A geracao falhou agora. Tente de novo em instantes.',
+    });
+  } finally {
+    clearTimeout(relogio);
   }
 };
