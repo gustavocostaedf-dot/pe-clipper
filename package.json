@@ -1,0 +1,7 @@
+{
+  "name": "pe-clipper",
+  "private": true,
+  "dependencies": {
+    "nodemailer": "^7.0.0"
+  }
+}

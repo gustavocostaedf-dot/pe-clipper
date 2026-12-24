@@ -11,6 +11,7 @@
 // o que a Cakto realmente envia e ajustar sem adivinhacao.
 
 const lib = require('./_lib');
+const email = require('./_email');
 
 const LIMITES = { essencial: 15, pro: 60, cortesia: 9999 };
 
@@ -150,7 +151,7 @@ module.exports = async function handler(req, res) {
   // PEDIDO: ele muda a cada cobranca, entao usa-lo criaria uma licenca nova
   // por mes e deixaria o cliente trancado quando a antiga vencesse.
   const assinaturaId = String((dados.subscription && dados.subscription.id) || '');
-  const email = String(cliente.email || dados.customerEmail || '').trim().toLowerCase();
+  const emailCliente = String(cliente.email || dados.customerEmail || '').trim().toLowerCase();
 
   // Guarda o evento cru antes de qualquer decisao, sem o segredo dentro.
   const semSegredo = Object.assign({}, corpo);
@@ -169,8 +170,8 @@ module.exports = async function handler(req, res) {
     console.error('nao consegui gravar o evento:', e.message);
   }
 
-  if (!assinaturaId && !email) {
-    return res.status(200).json({ ok: true, acao: 'ignorado', motivo: 'evento sem assinatura e sem email' });
+  if (!assinaturaId && !emailCliente) {
+    return res.status(200).json({ ok: true, acao: 'ignorado', motivo: 'evento sem assinatura e sem e-mail' });
   }
 
   try {
@@ -182,9 +183,9 @@ module.exports = async function handler(req, res) {
       atual = (r && r[0]) || null;
     }
     let adotar = false;
-    if (!atual && email) {
+    if (!atual && emailCliente) {
       const r = await lib.sb(
-        `licencas?email=eq.${encodeURIComponent(email)}&origem=eq.cakto&select=*&order=criada_em.desc&limit=1`
+        `licencas?email=eq.${encodeURIComponent(emailCliente)}&origem=eq.cakto&select=*&order=criada_em.desc&limit=1`
       );
       atual = (r && r[0]) || null;
       adotar = !!(atual && assinaturaId && atual.assinatura_id !== assinaturaId);
@@ -218,7 +219,7 @@ module.exports = async function handler(req, res) {
       }
 
       const codigo = await criarLicenca({
-        email: email || null,
+        email: emailCliente || null,
         nome: cliente.name || dados.customerName || null,
         plano,
         limite_mensal: LIMITES[plano] || 15,
@@ -228,7 +229,38 @@ module.exports = async function handler(req, res) {
         expira_em: expira,
       });
       if (!codigo) return res.status(200).json({ ok: true, acao: 'ja_existia' });
-      return res.status(200).json({ ok: true, acao: 'criada', codigo, plano, email: email || null });
+
+      // Manda o codigo para quem comprou. Se falhar, a licenca continua
+      // criada e o resultado do envio fica registrado, para entrega a mao.
+      const envio = await email.enviarCodigo({
+        para: emailCliente,
+        nome: cliente.name || dados.customerName || null,
+        codigo,
+        plano,
+        limite: LIMITES[plano] || 15,
+      });
+      if (envio.enviado) {
+        try {
+          await lib.sb(`licencas?codigo=eq.${encodeURIComponent(codigo)}`, {
+            method: 'PATCH',
+            headers: { prefer: 'return=minimal' },
+            body: { codigo_enviado_em: new Date().toISOString() },
+          });
+        } catch (e) {
+          console.error('nao consegui marcar o envio:', e.message);
+        }
+      } else {
+        console.error('CODIGO NAO ENVIADO', JSON.stringify({ codigo, para: emailCliente, motivo: envio.motivo }));
+      }
+      return res.status(200).json({
+        ok: true,
+        acao: 'criada',
+        codigo,
+        plano,
+        email: emailCliente || null,
+        enviado: envio.enviado,
+        motivo: envio.motivo || null,
+      });
     }
 
     if (CORTA[evento]) {
